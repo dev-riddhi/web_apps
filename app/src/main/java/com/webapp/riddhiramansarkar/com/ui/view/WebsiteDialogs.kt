@@ -6,12 +6,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
+import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 
 @Composable
@@ -167,47 +176,93 @@ fun WebsiteSettingsDialog(
 fun AppSettingsDialog(
     hasNotificationPermission: Boolean,
     cameraPaddingExtraDp: Int,
+    gridColumns: Int,
+    gridRows: Int,
+    siteIconSizeDp: Int,
+    themeMode: AppThemeMode,
+    onThemeModeChange: (AppThemeMode) -> Unit,
+    onIncreaseGridColumns: () -> Unit,
+    onDecreaseGridColumns: () -> Unit,
+    onIncreaseGridRows: () -> Unit,
+    onDecreaseGridRows: () -> Unit,
+    onIncreaseSiteIconSize: () -> Unit,
+    onDecreaseSiteIconSize: () -> Unit,
     onIncreaseCameraPadding: () -> Unit,
     onDecreaseCameraPadding: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val themeModes = AppThemeMode.entries
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Settings") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Camera Padding Size",
+                        text = "App & WebView Theme",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        FilledTonalButton(
-                            onClick = onDecreaseCameraPadding,
-                            enabled = cameraPaddingExtraDp > AppSettingsStore.MIN_CAMERA_PADDING_EXTRA_DP
-                        ) {
-                            Text("−")
-                        }
-                        Text(
-                            text = "+$cameraPaddingExtraDp dp",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilledTonalButton(
-                            onClick = onIncreaseCameraPadding,
-                            enabled = cameraPaddingExtraDp < AppSettingsStore.MAX_CAMERA_PADDING_EXTRA_DP
-                        ) {
-                            Text("+")
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        themeModes.forEachIndexed { index, mode ->
+                            SegmentedButton(
+                                selected = themeMode == mode,
+                                onClick = { onThemeModeChange(mode) },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = themeModes.size
+                                ),
+                                icon = {}
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
+
+                SettingStepperSection(
+                    title = "Grid Columns",
+                    valueText = "$gridColumns cols",
+                    canDecrease = gridColumns > AppSettingsStore.MIN_GRID_COLUMNS,
+                    canIncrease = gridColumns < AppSettingsStore.MAX_GRID_COLUMNS,
+                    onDecrease = onDecreaseGridColumns,
+                    onIncrease = onIncreaseGridColumns
+                )
+
+                SettingStepperSection(
+                    title = "Grid Rows",
+                    valueText = "$gridRows rows",
+                    canDecrease = gridRows > AppSettingsStore.MIN_GRID_ROWS,
+                    canIncrease = gridRows < AppSettingsStore.MAX_GRID_ROWS,
+                    onDecrease = onDecreaseGridRows,
+                    onIncrease = onIncreaseGridRows
+                )
+
+                SettingStepperSection(
+                    title = "Website Icon Size",
+                    valueText = "$siteIconSizeDp dp",
+                    canDecrease = siteIconSizeDp > AppSettingsStore.MIN_SITE_ICON_SIZE_DP,
+                    canIncrease = siteIconSizeDp < AppSettingsStore.MAX_SITE_ICON_SIZE_DP,
+                    onDecrease = onDecreaseSiteIconSize,
+                    onIncrease = onIncreaseSiteIconSize
+                )
+
+                SettingStepperSection(
+                    title = "Camera Padding Size",
+                    valueText = "+$cameraPaddingExtraDp dp",
+                    canDecrease = cameraPaddingExtraDp > AppSettingsStore.MIN_CAMERA_PADDING_EXTRA_DP,
+                    canIncrease = cameraPaddingExtraDp < AppSettingsStore.MAX_CAMERA_PADDING_EXTRA_DP,
+                    onDecrease = onDecreaseCameraPadding,
+                    onIncrease = onIncreaseCameraPadding
+                )
 
                 Text(
                     text = if (hasNotificationPermission) {
@@ -222,6 +277,31 @@ fun AppSettingsDialog(
                         Text("Allow Notifications")
                     }
                 }
+
+                HorizontalDivider()
+
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Creator Signature",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Riddhi Raman Sarkar",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -230,4 +310,46 @@ fun AppSettingsDialog(
             }
         }
     )
+}
+
+@Composable
+private fun SettingStepperSection(
+    title: String,
+    valueText: String,
+    canDecrease: Boolean,
+    canIncrease: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            FilledTonalButton(
+                onClick = onDecrease,
+                enabled = canDecrease
+            ) {
+                Text("−")
+            }
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            FilledTonalButton(
+                onClick = onIncrease,
+                enabled = canIncrease
+            ) {
+                Text("+")
+            }
+        }
+    }
 }

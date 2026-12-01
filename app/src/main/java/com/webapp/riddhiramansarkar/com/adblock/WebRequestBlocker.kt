@@ -12,19 +12,46 @@ object WebRequestBlocker {
         adBlockEnabled: Boolean
     ): WebResourceResponse? {
         if (!adBlockEnabled) return null
-        val requestUrl = request.url?.toString() ?: return null
-        val scheme = request.url?.scheme?.lowercase()
-        if (scheme != "http" && scheme != "https") {
+        val uri = request.url ?: return null
+        val scheme = uri.scheme
+        if (!scheme.equals("http", ignoreCase = true) && !scheme.equals("https", ignoreCase = true)) {
             return null
         }
 
-        val referer = headerIgnoreCase(request.requestHeaders, "Referer")
+        val requestUrl = uri.toString()
+        val headers = request.requestHeaders
+        var referer: String? = null
+        var secFetchDest: String? = null
+        var accept: String? = null
+        var requestedWith: String? = null
+        var hasOrigin = false
+
+        if (!headers.isNullOrEmpty()) {
+            for ((key, value) in headers) {
+                when {
+                    key.equals("Referer", ignoreCase = true) -> referer = value
+                    key.equals("Sec-Fetch-Dest", ignoreCase = true) -> secFetchDest = value
+                    key.equals("Accept", ignoreCase = true) -> accept = value
+                    key.equals("X-Requested-With", ignoreCase = true) -> requestedWith = value
+                    key.equals("Origin", ignoreCase = true) -> hasOrigin = true
+                }
+            }
+        }
+
         val sourceUrl = if (request.isForMainFrame) {
             requestUrl
         } else {
             activePageUrl.ifBlank { referer.orEmpty() }.ifBlank { requestUrl }
         }
-        val requestType = inferRequestType(request)
+        val requestType = inferRequestType(
+            isMainFrame = request.isForMainFrame,
+            method = request.method,
+            encodedPath = uri.encodedPath,
+            secFetchDest = secFetchDest,
+            accept = accept,
+            requestedWith = requestedWith,
+            hasOrigin = hasOrigin
+        )
 
         return if (AdBlockEngine.shouldBlock(requestUrl, sourceUrl, requestType)) {
             WebResourceResponse("text/plain", "utf-8", null)
@@ -33,45 +60,62 @@ object WebRequestBlocker {
         }
     }
 
-    private fun headerIgnoreCase(headers: Map<String, String>?, name: String): String? {
-        if (headers.isNullOrEmpty()) return null
-        return headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
-    }
+    private fun inferRequestType(
+        isMainFrame: Boolean,
+        method: String?,
+        encodedPath: String?,
+        secFetchDest: String?,
+        accept: String?,
+        requestedWith: String?,
+        hasOrigin: Boolean
+    ): String {
+        if (isMainFrame) return "document"
 
-    private fun inferRequestType(request: WebResourceRequest): String {
-        if (request.isForMainFrame) return "document"
-
-        val headers = request.requestHeaders
-        val secFetchDest = headerIgnoreCase(headers, "Sec-Fetch-Dest")?.lowercase()
-        when (secFetchDest) {
-            "script" -> return "script"
-            "style" -> return "stylesheet"
-            "image" -> return "image"
-            "font" -> return "font"
-            "audio", "video" -> return "media"
-            "iframe" -> return "subdocument"
-            "empty" -> return "xmlhttprequest"
-            "document" -> return "document"
+        if (secFetchDest != null) {
+            when {
+                secFetchDest.equals("script", ignoreCase = true) -> return "script"
+                secFetchDest.equals("style", ignoreCase = true) -> return "stylesheet"
+                secFetchDest.equals("image", ignoreCase = true) -> return "image"
+                secFetchDest.equals("font", ignoreCase = true) -> return "font"
+                secFetchDest.equals("audio", ignoreCase = true) ||
+                    secFetchDest.equals("video", ignoreCase = true) -> return "media"
+                secFetchDest.equals("iframe", ignoreCase = true) -> return "subdocument"
+                secFetchDest.equals("empty", ignoreCase = true) -> return "xmlhttprequest"
+                secFetchDest.equals("document", ignoreCase = true) -> return "document"
+            }
         }
 
-        val accept = headerIgnoreCase(headers, "Accept")?.lowercase().orEmpty()
-        val path = request.url?.encodedPath?.lowercase().orEmpty()
-        val requestedWith = headerIgnoreCase(headers, "X-Requested-With")?.lowercase().orEmpty()
-
+        val path = encodedPath.orEmpty()
+        val acceptHeader = accept.orEmpty()
         return when {
-            path.endsWith(".js") || path.endsWith(".mjs") || "javascript" in accept -> "script"
-            path.endsWith(".css") || "text/css" in accept -> "stylesheet"
-            path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".jpeg") ||
-                path.endsWith(".gif") || path.endsWith(".webp") || path.endsWith(".svg") ||
-                path.endsWith(".ico") || path.endsWith(".avif") || "image/" in accept -> "image"
-            path.endsWith(".woff") || path.endsWith(".woff2") || path.endsWith(".ttf") ||
-                path.endsWith(".otf") || "font/" in accept -> "font"
-            path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mp3") ||
-                "video/" in accept || "audio/" in accept -> "media"
-            requestedWith == "xmlhttprequest" ||
-                "application/json" in accept ||
-                request.method.equals("POST", ignoreCase = true) ||
-                headerIgnoreCase(headers, "Origin") != null -> "xmlhttprequest"
+            path.endsWith(".js", ignoreCase = true) ||
+                path.endsWith(".mjs", ignoreCase = true) ||
+                acceptHeader.contains("javascript", ignoreCase = true) -> "script"
+            path.endsWith(".css", ignoreCase = true) ||
+                acceptHeader.contains("text/css", ignoreCase = true) -> "stylesheet"
+            path.endsWith(".png", ignoreCase = true) ||
+                path.endsWith(".jpg", ignoreCase = true) ||
+                path.endsWith(".jpeg", ignoreCase = true) ||
+                path.endsWith(".gif", ignoreCase = true) ||
+                path.endsWith(".webp", ignoreCase = true) ||
+                path.endsWith(".svg", ignoreCase = true) ||
+                path.endsWith(".ico", ignoreCase = true) ||
+                path.endsWith(".avif", ignoreCase = true) ||
+                acceptHeader.contains("image/", ignoreCase = true) -> "image"
+            path.endsWith(".woff", ignoreCase = true) ||
+                path.endsWith(".woff2", ignoreCase = true) ||
+                path.endsWith(".ttf", ignoreCase = true) ||
+                path.endsWith(".otf", ignoreCase = true) ||
+                acceptHeader.contains("font/", ignoreCase = true) -> "font"
+            path.endsWith(".mp4", ignoreCase = true) ||
+                path.endsWith(".webm", ignoreCase = true) ||
+                path.endsWith(".mp3", ignoreCase = true) ||
+                acceptHeader.contains("video/", ignoreCase = true) ||
+                acceptHeader.contains("audio/", ignoreCase = true) -> "media"
+            requestedWith.equals("xmlhttprequest", ignoreCase = true) ||
+                acceptHeader.contains("application/json", ignoreCase = true) ||
+                method.equals("POST", ignoreCase = true) ||
+                hasOrigin -> "xmlhttprequest"
             else -> "other"
         }
     }

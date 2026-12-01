@@ -29,9 +29,11 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,14 +68,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.webapp.riddhiramansarkar.com.adblock.WebPageThemeBridge
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
+import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
+import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
-fun SystemBarsFullscreenEffect(isFullscreen: Boolean) {
+fun SystemBarsFullscreenEffect(isFullscreen: Boolean, isDarkTheme: Boolean) {
     val view = LocalView.current
     val context = LocalContext.current
 
-    DisposableEffect(view, isFullscreen) {
+    DisposableEffect(view, isFullscreen, isDarkTheme) {
         val window = context.findActivity()?.window
         if (window != null) {
             WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -87,10 +93,13 @@ fun SystemBarsFullscreenEffect(isFullscreen: Boolean) {
                 window.attributes = attrs
             }
             val controller = WindowInsetsControllerCompat(window, view)
+            controller.isAppearanceLightStatusBars = !isDarkTheme
+            controller.isAppearanceLightNavigationBars = !isDarkTheme
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (isFullscreen) {
-                controller.hide(WindowInsetsCompat.Type.systemBars())
+                controller.hide(WindowInsetsCompat.Type.statusBars())
+                controller.show(WindowInsetsCompat.Type.navigationBars())
             } else {
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
@@ -108,9 +117,11 @@ fun SystemBarsFullscreenEffect(isFullscreen: Boolean) {
 @Composable
 fun FullscreenWebViewScreen(
     site: SavedSiteEntity,
+    themeMode: AppThemeMode,
+    isDarkTheme: Boolean,
     canGoBack: Boolean,
     canGoForward: Boolean,
-    ramUsageMb: Int,
+    ramUsageMbFlow: StateFlow<Int>,
     cameraPaddingExtraDp: Int,
     pageThemeColorArgb: Int?,
     getActivePageUrl: () -> String,
@@ -123,7 +134,6 @@ fun FullscreenWebViewScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val isDarkTheme = isSystemInDarkTheme()
     val fallbackBg = MaterialTheme.colorScheme.background
     val webBgColor = fallbackBg.toArgb()
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
@@ -131,6 +141,7 @@ fun FullscreenWebViewScreen(
     var isPageLoaded by remember(site.id, site.url) {
         mutableStateOf(BackgroundWebViewPool.isPageLoaded(site.id))
     }
+    var isRefreshing by remember(site.id, site.url) { mutableStateOf(false) }
 
     val targetBarColor = pageThemeColorArgb?.let { Color(it) } ?: fallbackBg
     val animatedBarColor by animateColorAsState(
@@ -147,6 +158,7 @@ fun FullscreenWebViewScreen(
         BackgroundWebViewPool.acquire(
             context = context,
             site = site,
+            themeMode = themeMode,
             isDarkTheme = isDarkTheme,
             webBgColor = webBgColor,
             callbacks = WebViewSessionCallbacks(
@@ -154,6 +166,9 @@ fun FullscreenWebViewScreen(
                 onActivePageUrlChanged = onActivePageUrlChanged,
                 onNavigationStateChanged = onNavigationStateChanged,
                 onPageLoadedChanged = { loaded -> isPageLoaded = loaded },
+                onPageFinished = {
+                    isRefreshing = false
+                },
                 onPageThemeColorChanged = onPageThemeColorChanged,
                 onNeedNotificationPermission = onNeedNotificationPermission,
                 onIconReceived = onIconReceived,
@@ -175,10 +190,13 @@ fun FullscreenWebViewScreen(
     }
     val webView = session.webView
 
-    LaunchedEffect(session, isDarkTheme, webBgColor) {
-        webView.setBackgroundColor(webBgColor)
-        BackgroundWebViewPool.applyWebViewAppTheme(webView.settings, isDarkTheme)
-        WebPageThemeBridge.refreshThemeColor(webView)
+    LaunchedEffect(session, themeMode, isDarkTheme, webBgColor) {
+        BackgroundWebViewPool.updateThemeForAllSessions(
+            context = context,
+            themeMode = themeMode,
+            isDarkTheme = isDarkTheme,
+            webBgColor = webBgColor
+        )
     }
 
     LaunchedEffect(session, site.keepRunningInBackground) {
@@ -217,7 +235,14 @@ fun FullscreenWebViewScreen(
         }
     }
 
-    BackHandler {
+    LaunchedEffect(isRefreshing) {
+        if (isRefreshing) {
+            delay(10_000L)
+            isRefreshing = false
+        }
+    }
+
+    fun handleBackOrExit() {
         val fullscreenView = customFullscreenView
         if (fullscreenView != null) {
             customViewCallback?.onCustomViewHidden()
@@ -229,6 +254,10 @@ fun FullscreenWebViewScreen(
         } else {
             onExitWebView()
         }
+    }
+
+    BackHandler {
+        handleBackOrExit()
     }
 
     DisposableEffect(session, site.keepRunningInBackground) {
@@ -246,9 +275,9 @@ fun FullscreenWebViewScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(animatedBarColor)
+            .background(fallbackBg)
             .windowInsetsPadding(
-                WindowInsets.displayCutout.only(
+                WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(
                     WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
                 )
             )
@@ -260,19 +289,19 @@ fun FullscreenWebViewScreen(
                 contentColor = animatedContentColor,
                 canGoBack = canGoBack,
                 canGoForward = canGoForward,
-                ramUsageMb = ramUsageMb,
+                isRefreshing = isRefreshing,
+                ramUsageMbFlow = ramUsageMbFlow,
                 onExitHome = onExitWebView,
-                onBack = {
-                    if (webView.canGoBack()) {
-                        webView.goBack()
-                        onNavigationStateChanged(webView.canGoBack(), webView.canGoForward())
-                    }
-                },
+                onBack = { handleBackOrExit() },
                 onForward = {
                     if (webView.canGoForward()) {
                         webView.goForward()
                         onNavigationStateChanged(webView.canGoBack(), webView.canGoForward())
                     }
+                },
+                onReload = {
+                    isRefreshing = true
+                    webView.reload()
                 }
             )
 
@@ -321,10 +350,8 @@ fun FullscreenWebViewScreen(
 
 @Composable
 private fun WebPageLoadingOverlay(site: SavedSiteEntity) {
-    val iconBitmap = remember(site.iconPng) {
-        site.iconPng?.let { bytes ->
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-        }
+    val iconBitmap = remember(site.id, site.iconPng) {
+        SiteIconMemoryCache.getOrDecode(site.id, site.iconPng)
     }
 
     Box(

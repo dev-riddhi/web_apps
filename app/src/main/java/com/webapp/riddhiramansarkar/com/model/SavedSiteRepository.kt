@@ -24,16 +24,23 @@ class SavedSiteRepository(private val context: Context) {
         for (site in missing) {
             val iconBytes = SiteIconFetcher.fetchIconPng(site.url)
             if (iconBytes != null) {
-                dao.updateIcon(site.id, iconBytes)
+                dao.updateIconIfMissing(site.id, iconBytes)
             }
         }
     }
 
-    suspend fun addSite(nameInput: String, urlInput: String): SavedSiteEntity =
+    suspend fun addSite(
+        nameInput: String,
+        urlInput: String,
+        targetPosition: Int? = null
+    ): SavedSiteEntity =
         withContext(Dispatchers.IO) {
             val normalizedUrl = normalizeWebsiteUrl(urlInput)
             val derivedName = nameInput.trim().ifBlank { deriveSiteName(normalizedUrl) }
-            val position = dao.nextPosition()
+            val position = findTargetGridPosition(
+                usedPositions = dao.getAllPositions(),
+                requestedPosition = targetPosition
+            )
             val iconBytes = SiteIconFetcher.fetchIconPng(normalizedUrl)
             val entity = SavedSiteEntity(
                 id = UUID.randomUUID().toString(),
@@ -61,6 +68,9 @@ class SavedSiteRepository(private val context: Context) {
         } else {
             existing.iconPng
         }
+        if (urlChanged) {
+            SiteIconMemoryCache.invalidate(existing.id)
+        }
         dao.updateDetails(
             id = existing.id,
             name = updatedName,
@@ -80,23 +90,28 @@ class SavedSiteRepository(private val context: Context) {
         dao.updateSettings(siteId, adBlockEnabled, javaScriptEnabled, keepRunningInBackground)
     }
 
-    suspend fun swapPositions(first: SavedSiteEntity, second: SavedSiteEntity) =
-        withContext(Dispatchers.IO) {
-            dao.swapPositions(
-                firstId = first.id,
-                firstNewPosition = second.position,
-                secondId = second.id,
-                secondNewPosition = first.position
-            )
-        }
+    suspend fun moveToSlot(
+        movingId: String,
+        fromSlot: Int,
+        toSlot: Int,
+        occupantId: String?
+    ) = withContext(Dispatchers.IO) {
+        dao.moveToSlot(
+            movingId = movingId,
+            fromSlot = fromSlot,
+            toSlot = toSlot,
+            occupantId = occupantId
+        )
+    }
 
-    suspend fun updateIconFromBitmap(siteId: String, bitmap: Bitmap) =
+    suspend fun updateIconIfMissingFromBitmap(siteId: String, bitmap: Bitmap) =
         withContext(Dispatchers.IO) {
             val bytes = SiteIconFetcher.bitmapToPngBytes(bitmap) ?: return@withContext
-            dao.updateIcon(siteId, bytes)
+            dao.updateIconIfMissing(siteId, bytes)
         }
 
     suspend fun deleteSite(siteId: String) = withContext(Dispatchers.IO) {
+        SiteIconMemoryCache.invalidate(siteId)
         dao.deleteById(siteId)
     }
 
@@ -132,15 +147,20 @@ class SavedSiteRepository(private val context: Context) {
 
     private fun defaultSites(): List<SavedSiteEntity> = listOf(
         SavedSiteEntity("youtube", "YouTube", "https://m.youtube.com", 0, "YT", 0xFFE53935),
-        SavedSiteEntity("wikipedia", "Wikipedia", "https://en.m.wikipedia.org", 1, "W", 0xFF455A64),
-        SavedSiteEntity("duckduckgo", "DuckDuckGo", "https://duckduckgo.com", 2, "DDG", 0xFFDE5833),
-        SavedSiteEntity("github", "GitHub", "https://github.com", 3, "GH", 0xFF24292E),
-        SavedSiteEntity("reddit", "Reddit", "https://www.reddit.com", 4, "R", 0xFFFF4500),
-        SavedSiteEntity("hackernews", "Hacker News", "https://news.ycombinator.com", 5, "HN", 0xFFFF6600),
-        SavedSiteEntity("bbc", "BBC News", "https://www.bbc.com/news", 6, "BBC", 0xFFBB1919),
-        SavedSiteEntity("mdn", "MDN Docs", "https://developer.mozilla.org", 7, "MDN", 0xFF1B75BB),
-        SavedSiteEntity("stackoverflow", "Stack Overflow", "https://stackoverflow.com", 8, "SO", 0xFFF48024)
+        SavedSiteEntity("youtube_music", "YouTube Music", "https://music.youtube.com", 1, "YTM", 0xFFFF0033)
     )
+}
+
+internal fun findTargetGridPosition(usedPositions: List<Int>, requestedPosition: Int?): Int {
+    val used = usedPositions.toHashSet()
+    if (requestedPosition != null && requestedPosition >= 0 && requestedPosition !in used) {
+        return requestedPosition
+    }
+    var candidate = 0
+    while (candidate in used) {
+        candidate++
+    }
+    return candidate
 }
 
 internal fun normalizeWebsiteUrl(raw: String): String {

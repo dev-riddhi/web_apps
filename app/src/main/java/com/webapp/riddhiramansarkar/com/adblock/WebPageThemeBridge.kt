@@ -101,6 +101,7 @@ object WebPageThemeBridge {
         return null
     }
 
+    @androidx.annotation.Keep
     private class JsBridge(private val webView: WebView) {
         @JavascriptInterface
         fun onThemeColor(cssColor: String?) {
@@ -120,20 +121,59 @@ object WebPageThemeBridge {
 
           var lastSent = null;
 
-          function isNonTransparent(color) {
-            if (!color) return false;
+          function alphaOf(color) {
+            if (!color) return 0;
             var c = color.trim().toLowerCase();
-            if (!c || c === 'transparent' || c === 'rgba(0, 0, 0, 0)' || c === 'hsla(0, 0%, 0%, 0)') {
-              return false;
+            if (!c || c === 'transparent' || c === 'none' || c === 'inherit') return 0;
+            if (c.indexOf('rgba(') === 0 || c.indexOf('hsla(') === 0) {
+              var inner = c.slice(c.indexOf('(') + 1, -1);
+              var parts = inner.split(/[,\s/]+/).filter(Boolean);
+              if (parts.length >= 4) {
+                var a = parseFloat(parts[3]);
+                return isNaN(a) ? 0 : a;
+              }
             }
-            if (c.indexOf('rgba(') === 0) {
-              var parts = c.slice(5, -1).split(',');
-              if (parts.length >= 4 && parseFloat(parts[3]) <= 0.05) return false;
+            return 1;
+          }
+
+          function sampleTopSurfaceColor() {
+            if (!document.elementFromPoint || !window.innerWidth) return '';
+            var xs = [
+              Math.floor(window.innerWidth * 0.5),
+              Math.min(24, Math.floor(window.innerWidth * 0.2)),
+              Math.max(window.innerWidth - 24, Math.floor(window.innerWidth * 0.8))
+            ];
+            for (var i = 0; i < xs.length; i++) {
+              var el = document.elementFromPoint(xs[i], 6);
+              while (el && el !== document.documentElement) {
+                if (el.getBoundingClientRect) {
+                  var rect = el.getBoundingClientRect();
+                  if (rect.width >= window.innerWidth * 0.65 && rect.top <= 24 && rect.height >= 24) {
+                    var bg = window.getComputedStyle(el).backgroundColor;
+                    if (alphaOf(bg) >= 0.75) {
+                      return bg;
+                    }
+                  }
+                }
+                el = el.parentElement;
+              }
             }
-            return true;
+            return '';
           }
 
           function detectColor() {
+            var topBg = sampleTopSurfaceColor();
+            if (topBg) return topBg;
+
+            if (document.body) {
+              var bodyBg = window.getComputedStyle(document.body).backgroundColor;
+              if (alphaOf(bodyBg) >= 0.75) return bodyBg;
+            }
+            if (document.documentElement) {
+              var rootBg = window.getComputedStyle(document.documentElement).backgroundColor;
+              if (alphaOf(rootBg) >= 0.75) return rootBg;
+            }
+
             var metas = document.querySelectorAll('meta[name="theme-color"]');
             for (var i = 0; i < metas.length; i++) {
               var media = metas[i].getAttribute('media');
@@ -141,23 +181,15 @@ object WebPageThemeBridge {
                 continue;
               }
               var content = metas[i].getAttribute('content');
-              if (isNonTransparent(content)) {
+              if (alphaOf(content) > 0.05) {
                 return content.trim();
               }
-            }
-
-            if (document.body) {
-              var bodyBg = window.getComputedStyle(document.body).backgroundColor;
-              if (isNonTransparent(bodyBg)) return bodyBg;
-            }
-            if (document.documentElement) {
-              var rootBg = window.getComputedStyle(document.documentElement).backgroundColor;
-              if (isNonTransparent(rootBg)) return rootBg;
             }
             return '';
           }
 
           window.__webAppsReportThemeColor = function() {
+            if (document.hidden) return;
             var color = detectColor();
             if (color !== lastSent) {
               lastSent = color;
@@ -167,17 +199,23 @@ object WebPageThemeBridge {
             }
           };
 
-          function attachObservers() {
+          function scheduleDelayedChecks() {
             window.__webAppsReportThemeColor();
+            setTimeout(window.__webAppsReportThemeColor, 250);
+            setTimeout(window.__webAppsReportThemeColor, 800);
+          }
+
+          function attachObservers() {
+            scheduleDelayedChecks();
             if (typeof MutationObserver === 'undefined') return;
             var scheduled = false;
             var schedule = function() {
-              if (scheduled) return;
+              if (scheduled || document.hidden) return;
               scheduled = true;
               setTimeout(function() {
                 scheduled = false;
                 window.__webAppsReportThemeColor();
-              }, 80);
+              }, 120);
             };
             if (document.head) {
               new MutationObserver(schedule).observe(document.head, {
@@ -190,13 +228,13 @@ object WebPageThemeBridge {
             if (document.documentElement) {
               new MutationObserver(schedule).observe(document.documentElement, {
                 attributes: true,
-                attributeFilter: ['style', 'class', 'dark', 'theme']
+                attributeFilter: ['style', 'class', 'dark', 'theme', 'data-theme', 'data-color-mode']
               });
             }
             if (document.body) {
               new MutationObserver(schedule).observe(document.body, {
                 attributes: true,
-                attributeFilter: ['style', 'class']
+                attributeFilter: ['style', 'class', 'dark', 'theme', 'data-theme']
               });
             }
           }
@@ -206,9 +244,9 @@ object WebPageThemeBridge {
           } else {
             attachObservers();
           }
-          window.addEventListener('load', function() {
-            window.__webAppsReportThemeColor();
-          });
+          window.addEventListener('load', scheduleDelayedChecks);
+          window.addEventListener('pageshow', scheduleDelayedChecks);
+          window.addEventListener('yt-navigate-finish', scheduleDelayedChecks);
         })();
     """.trimIndent()
 }

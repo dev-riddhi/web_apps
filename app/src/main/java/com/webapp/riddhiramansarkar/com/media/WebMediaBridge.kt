@@ -13,14 +13,25 @@ import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.scale
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
 data class WebMediaState(
     val isPlaying: Boolean = false,
     val hasMedia: Boolean = false,
     val title: String = "",
     val artist: String = "",
+    val album: String = "",
+    val artworkUrl: String = "",
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val icon: Bitmap? = null,
@@ -29,7 +40,10 @@ data class WebMediaState(
 
 object WebMediaBridge {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ALL_ORIGINS = setOf("*")
+    private const val MAX_ARTWORK_BYTES = 2 * 1024 * 1024
+    private const val MAX_ARTWORK_DIM_PX = 256
 
     @Volatile
     private var appContext: Context? = null
@@ -42,6 +56,18 @@ object WebMediaBridge {
 
     @Volatile
     private var currentSiteIcon: Bitmap? = null
+
+    @Volatile
+    private var currentArtworkUrl: String = ""
+
+    @Volatile
+    private var cachedArtworkUrl: String = ""
+
+    @Volatile
+    private var cachedArtworkBitmap: Bitmap? = null
+
+    @Volatile
+    private var artworkFetchJob: Job? = null
 
     @Volatile
     private var permissionRequestCallback: (() -> Unit)? = null
@@ -65,11 +91,20 @@ object WebMediaBridge {
         keepRunningInBackground: Boolean,
         onNeedNotificationPermission: () -> Unit
     ) {
+        val isSameWebView = activeWebView === webView
+        if (!isSameWebView) {
+            artworkFetchJob?.cancel()
+            currentArtworkUrl = ""
+            cachedArtworkUrl = ""
+            cachedArtworkBitmap = null
+        }
         appContext = context.applicationContext
         activeWebView = webView
         currentSiteName = siteName
-        currentSiteIcon = initialIconBytes?.let {
-            BitmapFactory.decodeByteArray(it, 0, it.size)
+        if (!isSameWebView || currentSiteIcon == null) {
+            currentSiteIcon = initialIconBytes?.let {
+                BitmapFactory.decodeByteArray(it, 0, it.size)
+            }
         }
         backgroundKeepEnabled = keepRunningInBackground
         permissionRequestCallback = onNeedNotificationPermission
@@ -116,7 +151,7 @@ object WebMediaBridge {
 
     fun updateSiteIcon(bitmap: Bitmap) {
         currentSiteIcon = bitmap.copy(Bitmap.Config.ARGB_8888, false)
-        if (serviceStarted) {
+        if (serviceStarted && cachedArtworkBitmap == null) {
             currentState = currentState.copy(icon = currentSiteIcon)
             pushStateToService()
         }
@@ -177,6 +212,7 @@ object WebMediaBridge {
                 hasMedia = false,
                 title = currentSiteName.ifBlank { "Web App" },
                 artist = "Running in background",
+                album = currentSiteName,
                 icon = currentSiteIcon,
                 isBackgroundKeepAlive = true
             )
@@ -194,39 +230,131 @@ object WebMediaBridge {
         val intent = Intent(ctx, WebMediaPlaybackService::class.java).apply {
             action = WebMediaPlaybackService.ACTION_UPDATE
         }
-        ContextCompat.startForegroundService(ctx, intent)
+        runCatching {
+            ContextCompat.startForegroundService(ctx, intent)
+        }.onFailure {
+            serviceStarted = false
+        }
     }
 
     fun stopService() {
         val ctx = appContext ?: return
         serviceStarted = false
+        artworkFetchJob?.cancel()
+        currentArtworkUrl = ""
+        cachedArtworkUrl = ""
+        cachedArtworkBitmap = null
         currentState = WebMediaState()
-        ctx.stopService(Intent(ctx, WebMediaPlaybackService::class.java))
+        runCatching {
+            ctx.stopService(Intent(ctx, WebMediaPlaybackService::class.java))
+        }
     }
 
+    private fun fetchArtworkIfNeeded(artworkUrl: String) {
+        val normalized = artworkUrl.trim()
+        if (normalized.isEmpty() || !normalized.startsWith("http", ignoreCase = true)) {
+            currentArtworkUrl = ""
+            cachedArtworkUrl = ""
+            cachedArtworkBitmap = null
+            return
+        }
+        if (normalized == currentArtworkUrl) return
+
+        currentArtworkUrl = normalized
+        if (normalized == cachedArtworkUrl && cachedArtworkBitmap != null) return
+
+        artworkFetchJob?.cancel()
+        artworkFetchJob = ioScope.launch {
+            val bitmap = downloadArtworkBitmap(normalized) ?: return@launch
+            if (currentArtworkUrl != normalized || !currentState.hasMedia) return@launch
+            cachedArtworkUrl = normalized
+            cachedArtworkBitmap = bitmap
+            currentState = currentState.copy(icon = bitmap)
+            if (currentState.isPlaying || serviceStarted || backgroundKeepEnabled) {
+                pushStateToService()
+            }
+        }
+    }
+
+    private fun downloadArtworkBitmap(artworkUrl: String): Bitmap? = runCatching {
+        val connection = (URL(artworkUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 3000
+            readTimeout = 3000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0")
+        }
+        try {
+            if (connection.responseCode !in 200..299) return null
+            val bytes = connection.inputStream.use { input ->
+                val buffer = ByteArray(8192)
+                val out = ByteArrayOutputStream()
+                var total = 0
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    total += read
+                    if (total > MAX_ARTWORK_BYTES) return null
+                    out.write(buffer, 0, read)
+                }
+                out.toByteArray()
+            }
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            val maxSide = maxOf(decoded.width, decoded.height)
+            if (maxSide <= MAX_ARTWORK_DIM_PX) {
+                decoded
+            } else {
+                val ratio = MAX_ARTWORK_DIM_PX.toFloat() / maxSide.toFloat()
+                val scaled = decoded.scale(
+                    (decoded.width * ratio).toInt().coerceAtLeast(1),
+                    (decoded.height * ratio).toInt().coerceAtLeast(1)
+                )
+                if (scaled !== decoded) decoded.recycle()
+                scaled
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrNull()
+
+    @androidx.annotation.Keep
     private class JsBridge {
         @JavascriptInterface
         fun onMediaUpdate(
             isPlaying: Boolean,
             title: String?,
             artist: String?,
+            album: String?,
+            artworkUrl: String?,
             positionMs: Long,
             durationMs: Long
         ) {
-            val resolvedTitle = title?.trim().takeIf { !it.isNullOrEmpty() }
+            val cleanedTitle = cleanMediaTitle(title, currentSiteName)
                 ?: currentSiteName.ifBlank { "Playing media" }
             val resolvedArtist = artist?.trim().takeIf { !it.isNullOrEmpty() }
+                ?: currentSiteName.ifBlank { "WebView" }
+            val resolvedAlbum = album?.trim().takeIf { !it.isNullOrEmpty() }
                 ?: currentSiteName
+
+            val normalizedArt = artworkUrl?.trim().orEmpty()
+            val artBitmap = if (normalizedArt.isNotEmpty() && normalizedArt == cachedArtworkUrl) {
+                cachedArtworkBitmap
+            } else {
+                null
+            } ?: currentSiteIcon
+
             currentState = WebMediaState(
                 isPlaying = isPlaying,
                 hasMedia = true,
-                title = resolvedTitle,
+                title = cleanedTitle,
                 artist = resolvedArtist,
+                album = resolvedAlbum,
+                artworkUrl = normalizedArt,
                 positionMs = positionMs.coerceAtLeast(0L),
                 durationMs = durationMs.coerceAtLeast(0L),
-                icon = currentSiteIcon,
+                icon = artBitmap,
                 isBackgroundKeepAlive = backgroundKeepEnabled
             )
+            fetchArtworkIfNeeded(normalizedArt)
             if (isPlaying || serviceStarted || backgroundKeepEnabled) {
                 pushStateToService()
             }
@@ -241,6 +369,8 @@ object WebMediaBridge {
           var activeMedia = null;
           var handlers = {};
           var lastReportTime = 0;
+          var lastSignature = '';
+          var polyfillMetadata = null;
 
           function shouldKeepVisible() {
             return !!window.__webAppsKeepBackground;
@@ -283,12 +413,141 @@ object WebMediaBridge {
             })(blockedEvents[i]);
           }
 
-          if (navigator.mediaSession && navigator.mediaSession.setActionHandler) {
-            var origSetHandler = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
-            navigator.mediaSession.setActionHandler = function(action, handler) {
-              handlers[action] = handler;
-              return origSetHandler(action, handler);
+          // Polyfill or hook navigator.mediaSession & window.MediaMetadata because Android WebView
+          // omits native MediaSession integration by default.
+          if (typeof window.MediaMetadata === 'undefined') {
+            window.MediaMetadata = function(init) {
+              init = init || {};
+              this.title = init.title || '';
+              this.artist = init.artist || '';
+              this.album = init.album || '';
+              this.artwork = Array.isArray(init.artwork) ? init.artwork.slice() : [];
             };
+          }
+
+          if (!navigator.mediaSession) {
+            var polyfillSession = {
+              _metadata: null,
+              playbackState: 'none',
+              setActionHandler: function(action, handler) {
+                if (handler) {
+                  handlers[action] = handler;
+                } else {
+                  delete handlers[action];
+                }
+              },
+              setPositionState: function() {}
+            };
+            Object.defineProperty(polyfillSession, 'metadata', {
+              configurable: true,
+              enumerable: true,
+              get: function() { return this._metadata; },
+              set: function(val) {
+                this._metadata = val || null;
+                polyfillMetadata = this._metadata;
+                setTimeout(function() { report(true); }, 0);
+              }
+            });
+            try {
+              Object.defineProperty(navigator, 'mediaSession', {
+                configurable: true,
+                enumerable: true,
+                get: function() { return polyfillSession; }
+              });
+            } catch (_) {
+              try { navigator.mediaSession = polyfillSession; } catch (__) {}
+            }
+          } else {
+            try {
+              var msProto = Object.getPrototypeOf(navigator.mediaSession);
+              var metaDesc = (msProto && Object.getOwnPropertyDescriptor(msProto, 'metadata')) ||
+                             Object.getOwnPropertyDescriptor(navigator.mediaSession, 'metadata');
+              if (metaDesc && metaDesc.set && metaDesc.get) {
+                Object.defineProperty(navigator.mediaSession, 'metadata', {
+                  configurable: true,
+                  enumerable: true,
+                  get: function() { return metaDesc.get.call(this); },
+                  set: function(val) {
+                    polyfillMetadata = val || null;
+                    metaDesc.set.call(this, val);
+                    setTimeout(function() { report(true); }, 0);
+                  }
+                });
+              }
+            } catch (_) {}
+            if (navigator.mediaSession.setActionHandler) {
+              var origSetHandler = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+              navigator.mediaSession.setActionHandler = function(action, handler) {
+                handlers[action] = handler;
+                return origSetHandler(action, handler);
+              };
+            }
+          }
+
+          function firstText(selectors) {
+            for (var i = 0; i < selectors.length; i++) {
+              var node = document.querySelector(selectors[i]);
+              if (node && node.textContent) {
+                var txt = node.textContent.trim();
+                if (txt) return txt;
+              }
+            }
+            return '';
+          }
+
+          function metaContent(selectors) {
+            for (var i = 0; i < selectors.length; i++) {
+              var node = document.querySelector(selectors[i]);
+              var content = node && node.getAttribute('content');
+              if (content && content.trim()) return content.trim();
+            }
+            return '';
+          }
+
+          function resolveUrl(raw) {
+            if (!raw) return '';
+            try {
+              return new URL(raw, location.href).href;
+            } catch (_) {
+              return '';
+            }
+          }
+
+          function pickBestArtworkUrl(meta, el) {
+            if (meta && meta.artwork && meta.artwork.length > 0) {
+              var bestSrc = '';
+              var bestScore = -1;
+              for (var i = 0; i < meta.artwork.length; i++) {
+                var art = meta.artwork[i];
+                if (!art || !art.src) continue;
+                var score = 0;
+                if (art.sizes) {
+                  var m = String(art.sizes).match(/(\d+)/);
+                  if (m) score = parseInt(m[1], 10) || 0;
+                }
+                if (score >= bestScore) {
+                  bestScore = score;
+                  bestSrc = art.src;
+                }
+              }
+              var resolved = resolveUrl(bestSrc);
+              if (resolved) return resolved;
+            }
+            if (el && el.poster) {
+              var posterUrl = resolveUrl(el.poster);
+              if (posterUrl) return posterUrl;
+            }
+            if (location.hostname.indexOf('youtube.com') !== -1) {
+              try {
+                var params = new URLSearchParams(location.search);
+                var vid = params.get('v');
+                if (!vid && location.pathname.indexOf('/shorts/') === 0) {
+                  vid = location.pathname.split('/shorts/')[1].split('/')[0];
+                }
+                if (vid) return 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg';
+              } catch (_) {}
+            }
+            return resolveUrl(metaContent(['meta[property="og:image"]', 'meta[name="twitter:image"]']));
           }
 
           function findActiveMedia() {
@@ -311,21 +570,56 @@ object WebMediaBridge {
 
           function report(force) {
             var now = Date.now();
-            if (!force && now - lastReportTime < 900) return;
-            lastReportTime = now;
+            if (!force && now - lastReportTime < 1000) return;
 
             var el = findActiveMedia();
             if (!el) return;
 
-            var meta = (navigator.mediaSession && navigator.mediaSession.metadata) || null;
-            var title = (meta && meta.title) || document.title || '';
-            var artist = (meta && meta.artist) || location.hostname || '';
+            var meta = (navigator.mediaSession && navigator.mediaSession.metadata) || polyfillMetadata || null;
+            var title = (meta && meta.title) ||
+              firstText([
+                'ytmusic-player-bar .title',
+                'ytd-watch-metadata #title h1 yt-formatted-string',
+                '.slim-video-information-title',
+                'h2.slim-video-information-title',
+                '.ytm-slim-video-information-title'
+              ]) ||
+              metaContent(['meta[property="og:title"]', 'meta[name="title"]']) ||
+              document.title || '';
+
+            var artist = (meta && meta.artist) ||
+              firstText([
+                'ytmusic-player-bar .byline',
+                'ytd-watch-metadata ytd-channel-name #text a',
+                '.slim-owner-icon-and-title .ytm-owner-name',
+                'ytm-slim-owner-renderer .ytm-owner-name',
+                '.slim-owner-channel-name'
+              ]) ||
+              metaContent(['meta[name="author"]']) || '';
+
+            var album = (meta && meta.album) ||
+              metaContent(['meta[property="og:site_name"]']) || '';
+
+            var artworkUrl = pickBestArtworkUrl(meta, el);
             var posMs = isFinite(el.currentTime) ? Math.floor(el.currentTime * 1000) : 0;
             var durMs = (isFinite(el.duration) && el.duration > 0) ? Math.floor(el.duration * 1000) : 0;
             var isPlaying = !el.paused && !el.ended;
 
+            lastReportTime = now;
+            var sig = [isPlaying, title, artist, album, artworkUrl, durMs].join('|');
+            if (!force && sig === lastSignature && !isPlaying) return;
+            lastSignature = sig;
+
             try {
-              AndroidMediaBridge.onMediaUpdate(isPlaying, String(title), String(artist), posMs, durMs);
+              AndroidMediaBridge.onMediaUpdate(
+                isPlaying,
+                String(title),
+                String(artist),
+                String(album),
+                String(artworkUrl),
+                posMs,
+                durMs
+              );
             } catch (_) {}
           }
 
@@ -357,6 +651,12 @@ object WebMediaBridge {
             }
           }, true);
 
+          document.addEventListener('durationchange', function(e) {
+            if (e && e.target && e.target === activeMedia) {
+              report(true);
+            }
+          }, true);
+
           document.addEventListener('timeupdate', function(e) {
             if (e && e.target && e.target === activeMedia && !e.target.paused) {
               report(false);
@@ -368,6 +668,21 @@ object WebMediaBridge {
               report(true);
             }
           }, true);
+
+          if (typeof MutationObserver !== 'undefined') {
+            var observeTitle = function() {
+              var titleEl = document.querySelector('title');
+              if (!titleEl) return;
+              new MutationObserver(function() {
+                if (activeMedia) report(true);
+              }).observe(titleEl, { childList: true, characterData: true, subtree: true });
+            };
+            if (document.readyState === 'loading') {
+              document.addEventListener('DOMContentLoaded', observeTitle, { once: true });
+            } else {
+              observeTitle();
+            }
+          }
 
           window.__webAppsMediaControl = function(action, value) {
             var el = findActiveMedia();
@@ -420,4 +735,23 @@ object WebMediaBridge {
           };
         })();
     """.trimIndent()
+}
+
+internal fun cleanMediaTitle(rawTitle: String?, siteName: String): String? {
+    var cleaned = rawTitle?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val suffixes = buildList {
+        if (siteName.isNotBlank()) {
+            add(" - $siteName")
+            add(" | $siteName")
+        }
+        add(" - YouTube")
+        add(" - YouTube Music")
+    }
+    for (suffix in suffixes) {
+        if (cleaned.length > suffix.length && cleaned.endsWith(suffix, ignoreCase = true)) {
+            cleaned = cleaned.dropLast(suffix.length).trim()
+            break
+        }
+    }
+    return cleaned.takeIf { it.isNotEmpty() }
 }

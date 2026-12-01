@@ -3,7 +3,10 @@ package com.webapp.riddhiramansarkar.com.ui.view
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.MutableContextWrapper
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.Build
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
@@ -15,10 +18,12 @@ import android.webkit.WebViewClient
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.webapp.riddhiramansarkar.com.AdBlockEngine
+import com.webapp.riddhiramansarkar.com.R
 import com.webapp.riddhiramansarkar.com.adblock.WebPageThemeBridge
 import com.webapp.riddhiramansarkar.com.adblock.WebRequestBlocker
 import com.webapp.riddhiramansarkar.com.adblock.YouTubeAdBlocker
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
+import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +36,7 @@ class WebViewSessionCallbacks(
     var onActivePageUrlChanged: (String) -> Unit = {},
     var onNavigationStateChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
     var onPageLoadedChanged: (Boolean) -> Unit = {},
+    var onPageFinished: () -> Unit = {},
     var onPageThemeColorChanged: (Int?) -> Unit = {},
     var onNeedNotificationPermission: () -> Unit = {},
     var onIconReceived: (String, Bitmap) -> Unit = { _, _ -> },
@@ -49,29 +55,41 @@ class RetainedWebSession(
     val callbacks: WebViewSessionCallbacks,
     var isPageLoaded: Boolean = false,
     var currentUrl: String = initialUrl,
-    var lastThemeColorArgb: Int? = null
+    var lastThemeColorArgb: Int? = null,
+    var lastAppliedDarkTheme: Boolean = false,
+    var hasLoadedSiteIcon: Boolean = false,
+    var lastCosmeticCssUrl: String? = null
 )
 
 object BackgroundWebViewPool {
     private val sessions = mutableMapOf<String, RetainedWebSession>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var currentThemeMode: AppThemeMode = AppThemeMode.SYSTEM
+    private var currentIsDarkTheme: Boolean = false
 
     @SuppressLint("SetJavaScriptEnabled")
     fun acquire(
         context: Context,
         site: SavedSiteEntity,
+        themeMode: AppThemeMode,
         isDarkTheme: Boolean,
         webBgColor: Int,
         callbacks: WebViewSessionCallbacks
     ): RetainedWebSession {
+        currentThemeMode = themeMode
+        currentIsDarkTheme = isDarkTheme
+        val webContext = themedWebContext(context, themeMode, isDarkTheme)
         val existing = sessions[site.id]
         if (existing != null &&
             existing.initialUrl == site.url &&
             existing.adBlockEnabled == site.adBlockEnabled &&
             existing.javaScriptEnabled == site.javaScriptEnabled
         ) {
-            existing.contextWrapper.baseContext = context
+            existing.contextWrapper.baseContext = webContext
+            val themeFlipped = existing.lastAppliedDarkTheme != isDarkTheme
+            existing.lastAppliedDarkTheme = isDarkTheme
             existing.keepInBackground = site.keepRunningInBackground
+            existing.hasLoadedSiteIcon = existing.hasLoadedSiteIcon || site.iconPng != null
             existing.webView.allowBackgroundPlayback = site.keepRunningInBackground
             (existing.webView.parent as? ViewGroup)?.removeView(existing.webView)
             existing.callbacks.apply {
@@ -79,6 +97,7 @@ object BackgroundWebViewPool {
                 onActivePageUrlChanged = callbacks.onActivePageUrlChanged
                 onNavigationStateChanged = callbacks.onNavigationStateChanged
                 onPageLoadedChanged = callbacks.onPageLoadedChanged
+                onPageFinished = callbacks.onPageFinished
                 onPageThemeColorChanged = callbacks.onPageThemeColorChanged
                 onNeedNotificationPermission = callbacks.onNeedNotificationPermission
                 onIconReceived = callbacks.onIconReceived
@@ -87,6 +106,9 @@ object BackgroundWebViewPool {
             }
             existing.webView.setBackgroundColor(webBgColor)
             applyWebViewAppTheme(existing.webView.settings, isDarkTheme)
+            if (themeFlipped) {
+                existing.webView.reload()
+            }
             applyRendererPriority(existing.webView, site.keepRunningInBackground)
             existing.webView.onResume()
             existing.webView.resumeTimers()
@@ -122,6 +144,7 @@ object BackgroundWebViewPool {
             onActivePageUrlChanged = callbacks.onActivePageUrlChanged,
             onNavigationStateChanged = callbacks.onNavigationStateChanged,
             onPageLoadedChanged = callbacks.onPageLoadedChanged,
+            onPageFinished = callbacks.onPageFinished,
             onPageThemeColorChanged = callbacks.onPageThemeColorChanged,
             onNeedNotificationPermission = callbacks.onNeedNotificationPermission,
             onIconReceived = callbacks.onIconReceived,
@@ -130,7 +153,7 @@ object BackgroundWebViewPool {
         )
 
         lateinit var session: RetainedWebSession
-        val contextWrapper = MutableContextWrapper(context)
+        val contextWrapper = MutableContextWrapper(webContext)
         val webView = BackgroundAwareWebView(contextWrapper).apply {
             allowBackgroundPlayback = site.keepRunningInBackground
             layoutParams = ViewGroup.LayoutParams(
@@ -141,6 +164,7 @@ object BackgroundWebViewPool {
             settings.javaScriptEnabled = site.javaScriptEnabled
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
+            WebDeviceMask.applyToWebView(context, this)
             applyWebViewAppTheme(settings, isDarkTheme)
             applyRendererPriority(this, site.keepRunningInBackground)
 
@@ -163,16 +187,23 @@ object BackgroundWebViewPool {
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     super.onProgressChanged(view, newProgress)
-                    if (newProgress >= 95 && !session.isPageLoaded) {
-                        session.isPageLoaded = true
-                        sessionCallbacks.onPageLoadedChanged(true)
+                    if (newProgress >= 95) {
+                        if (!session.isPageLoaded) {
+                            session.isPageLoaded = true
+                            sessionCallbacks.onPageLoadedChanged(true)
+                        }
+                        if (newProgress >= 100) {
+                            sessionCallbacks.onPageFinished()
+                        }
                     }
                 }
 
                 override fun onReceivedIcon(view: WebView?, icon: Bitmap?) {
                     super.onReceivedIcon(view, icon)
+                    if (session.hasLoadedSiteIcon) return
                     val pageUrl = view?.url
                     if (icon != null && !pageUrl.isNullOrBlank()) {
+                        session.hasLoadedSiteIcon = true
                         sessionCallbacks.onIconReceived(pageUrl, icon)
                     }
                 }
@@ -197,6 +228,7 @@ object BackgroundWebViewPool {
                         session.currentUrl = url
                         sessionCallbacks.onActivePageUrlChanged(url)
                         if (view != null) {
+                            WebDeviceMask.injectFallbackIfNeeded(context, view)
                             WebMediaBridge.injectFallbackIfNeeded(view)
                             if (site.adBlockEnabled) {
                                 YouTubeAdBlocker.injectFallbackHookIfNeeded(view, url)
@@ -209,6 +241,7 @@ object BackgroundWebViewPool {
                     super.onPageFinished(view, url)
                     session.isPageLoaded = true
                     sessionCallbacks.onPageLoadedChanged(true)
+                    sessionCallbacks.onPageFinished()
                     sessionCallbacks.onNavigationStateChanged(
                         view?.canGoBack() == true,
                         view?.canGoForward() == true
@@ -216,7 +249,7 @@ object BackgroundWebViewPool {
                     if (view != null) {
                         WebPageThemeBridge.refreshThemeColor(view)
                     }
-                    applyCosmeticFilters(view, url, site.adBlockEnabled)
+                    applyCosmeticFilters(session, view, url, site.adBlockEnabled)
                 }
 
                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -231,7 +264,7 @@ object BackgroundWebViewPool {
                     if (!url.isNullOrBlank()) {
                         session.currentUrl = url
                         sessionCallbacks.onActivePageUrlChanged(url)
-                        applyCosmeticFilters(view, url, site.adBlockEnabled)
+                        applyCosmeticFilters(session, view, url, site.adBlockEnabled)
                     }
                 }
 
@@ -256,7 +289,9 @@ object BackgroundWebViewPool {
             keepInBackground = site.keepRunningInBackground,
             contextWrapper = contextWrapper,
             webView = webView,
-            callbacks = sessionCallbacks
+            callbacks = sessionCallbacks,
+            lastAppliedDarkTheme = isDarkTheme,
+            hasLoadedSiteIcon = site.iconPng != null
         )
         sessions[site.id] = session
         webView.loadUrl(site.url)
@@ -266,12 +301,17 @@ object BackgroundWebViewPool {
     fun release(session: RetainedWebSession, keepInBackground: Boolean) {
         session.keepInBackground = keepInBackground
         (session.webView.parent as? ViewGroup)?.removeView(session.webView)
-        session.contextWrapper.baseContext = session.contextWrapper.applicationContext
+        session.contextWrapper.baseContext = themedWebContext(
+            session.contextWrapper.applicationContext,
+            currentThemeMode,
+            currentIsDarkTheme
+        )
         if (keepInBackground) {
             WebMediaBridge.detachWebView(session.webView, keepServiceAlive = true)
             session.callbacks.onShowCustomView = { _, cb -> cb?.onCustomViewHidden() }
             session.callbacks.onHideCustomView = {}
             session.callbacks.onPageLoadedChanged = {}
+            session.callbacks.onPageFinished = {}
             session.callbacks.onNavigationStateChanged = { _, _ -> }
             session.callbacks.onPageThemeColorChanged = {}
         } else {
@@ -309,16 +349,66 @@ object BackgroundWebViewPool {
         }
     }
 
-    private fun applyCosmeticFilters(view: WebView?, url: String?, adBlockEnabled: Boolean) {
+    private fun applyCosmeticFilters(
+        session: RetainedWebSession,
+        view: WebView?,
+        url: String?,
+        adBlockEnabled: Boolean
+    ) {
         if (!adBlockEnabled || view == null || url.isNullOrBlank()) return
+        if (session.lastCosmeticCssUrl == url) return
+        session.lastCosmeticCssUrl = url
         scope.launch {
             val css = withContext(Dispatchers.IO) {
                 AdBlockEngine.getCosmeticCss(url)
             }
-            if (css.isNotBlank()) {
+            if (css.isNotBlank() && session.currentUrl == url) {
                 YouTubeAdBlocker.injectCosmeticCss(view, css)
             }
         }
+    }
+
+    fun updateThemeForAllSessions(
+        context: Context,
+        themeMode: AppThemeMode,
+        isDarkTheme: Boolean,
+        webBgColor: Int
+    ) {
+        currentThemeMode = themeMode
+        currentIsDarkTheme = isDarkTheme
+        for (session in sessions.values) {
+            val base = if (session.webView.isAttachedToWindow) context else context.applicationContext
+            session.contextWrapper.baseContext = themedWebContext(base, themeMode, isDarkTheme)
+            val themeFlipped = session.lastAppliedDarkTheme != isDarkTheme
+            session.lastAppliedDarkTheme = isDarkTheme
+            session.webView.setBackgroundColor(webBgColor)
+            applyWebViewAppTheme(session.webView.settings, isDarkTheme)
+            if (themeFlipped) {
+                session.webView.reload()
+            } else {
+                WebPageThemeBridge.refreshThemeColor(session.webView)
+            }
+        }
+    }
+
+    private fun themedWebContext(
+        baseContext: Context,
+        themeMode: AppThemeMode,
+        isDarkTheme: Boolean
+    ): Context {
+        val styleRes = if (isDarkTheme) R.style.Theme_WebApps_Dark else R.style.Theme_WebApps_Light
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || themeMode == AppThemeMode.SYSTEM) {
+            return ContextThemeWrapper(baseContext, styleRes)
+        }
+        val nightBits = if (isDarkTheme) {
+            Configuration.UI_MODE_NIGHT_YES
+        } else {
+            Configuration.UI_MODE_NIGHT_NO
+        }
+        val config = Configuration(baseContext.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightBits
+        }
+        return ContextThemeWrapper(baseContext.createConfigurationContext(config), styleRes)
     }
 
     @Suppress("DEPRECATION")

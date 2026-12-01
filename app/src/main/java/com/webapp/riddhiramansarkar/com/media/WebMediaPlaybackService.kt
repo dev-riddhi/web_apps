@@ -67,18 +67,20 @@ class WebMediaPlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        val action = intent?.action
+        if (action == ACTION_STOP) {
+            WebMediaBridge.dispatchAction("pause")
+            WebMediaBridge.stopService()
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        when (action) {
             ACTION_PLAY_PAUSE -> WebMediaBridge.dispatchAction("toggle")
             ACTION_NEXT -> WebMediaBridge.dispatchAction("next")
             ACTION_PREVIOUS -> WebMediaBridge.dispatchAction("previous")
             ACTION_OUTPUT -> openAudioOutputSwitcher()
-            ACTION_STOP -> {
-                WebMediaBridge.dispatchAction("pause")
-                WebMediaBridge.stopService()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-                return START_NOT_STICKY
-            }
         }
 
         val state = WebMediaBridge.currentState
@@ -86,14 +88,18 @@ class WebMediaPlaybackService : Service() {
         updateSession(state)
         val notification = buildNotification(state)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }.onFailure {
+            stopSelf()
         }
         return START_NOT_STICKY
     }
@@ -116,7 +122,7 @@ class WebMediaPlaybackService : Service() {
     }
 
     private fun updateWakeAndAudioFocus(state: WebMediaState) {
-        if (state.isPlaying || state.isBackgroundKeepAlive) {
+        if (state.isPlaying) {
             if (wakeLock?.isHeld == false) {
                 runCatching { wakeLock?.acquire(4 * 60 * 60 * 1000L) }
             }
@@ -151,6 +157,9 @@ class WebMediaPlaybackService : Service() {
         val metadataBuilder = MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, state.title.ifBlank { "Web Media" })
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, state.artist)
+        if (state.album.isNotBlank()) {
+            metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ALBUM, state.album)
+        }
         if (state.durationMs > 0L) {
             metadataBuilder.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, state.durationMs)
         }
@@ -220,6 +229,11 @@ class WebMediaPlaybackService : Service() {
             .setLargeIcon(state.icon)
             .setContentTitle(state.title.ifBlank { "Web Media" })
             .setContentText(state.artist.ifBlank { "Playing in WebView" })
+            .apply {
+                if (state.album.isNotBlank()) {
+                    setSubText(state.album)
+                }
+            }
             .setContentIntent(contentIntent)
             .setOngoing(state.isPlaying)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

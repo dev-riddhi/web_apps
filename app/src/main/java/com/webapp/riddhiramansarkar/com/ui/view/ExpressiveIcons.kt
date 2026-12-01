@@ -1,5 +1,11 @@
 package com.webapp.riddhiramansarkar.com.ui.view
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -8,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,6 +26,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -97,6 +105,81 @@ fun HomeIconButton(
             }
             drawPath(
                 path = roofAndBody,
+                color = tint,
+                style = Stroke(
+                    width = strokeWidth,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
+    }
+}
+
+@Composable
+fun ReloadIconButton(
+    tint: Color,
+    isRefreshing: Boolean,
+    description: String,
+    onClick: () -> Unit
+) {
+    val rotation = if (isRefreshing) {
+        val transition = rememberInfiniteTransition(label = "reloadSpin")
+        val anim by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 850, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "reloadAngle"
+        )
+        anim
+    } else {
+        0f
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .widthIn(min = 38.dp)
+            .height(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description }
+    ) {
+        Canvas(
+            modifier = Modifier
+                .size(18.dp)
+                .graphicsLayer { rotationZ = rotation }
+        ) {
+            val strokeWidth = 2.0.dp.toPx()
+            val inset = strokeWidth * 0.65f
+            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+            drawArc(
+                color = tint,
+                startAngle = -35f,
+                sweepAngle = 295f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+            )
+            // Arrowhead at the top-right end of the arc (-35 deg)
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val r = arcSize.width / 2f
+            val rad = Math.toRadians(-35.0)
+            val tipX = cx + (r * cos(rad)).toFloat()
+            val tipY = cy + (r * sin(rad)).toFloat()
+            val arrowLen = size.minDimension * 0.24f
+            val arrowPath = Path().apply {
+                moveTo(tipX - arrowLen * 0.95f, tipY - arrowLen * 0.10f)
+                lineTo(tipX, tipY)
+                lineTo(tipX + arrowLen * 0.05f, tipY - arrowLen * 0.95f)
+            }
+            drawPath(
+                path = arrowPath,
                 color = tint,
                 style = Stroke(
                     width = strokeWidth,

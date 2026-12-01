@@ -1,17 +1,21 @@
 package com.webapp.riddhiramansarkar.com.ui.viewmodel
 
 import android.app.Application
+import android.app.UiModeManager
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Debug
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.webapp.riddhiramansarkar.com.AdBlockEngine
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
 import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
+import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import com.webapp.riddhiramansarkar.com.model.SavedSiteRepository
 import com.webapp.riddhiramansarkar.com.ui.view.BackgroundWebViewPool
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +23,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.URI
 
@@ -26,11 +32,21 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
 
     private val repository = SavedSiteRepository(application)
     private val appSettingsStore = AppSettingsStore(application)
+    private val gridMoveMutex = Mutex()
+    private val initialThemeMode = appSettingsStore.getThemeMode()
+    private val reusableMemInfo = Debug.MemoryInfo()
+    private var ramPollingJob: Job? = null
+
+    private val _ramUsageMb = MutableStateFlow(readAppRamUsageMb())
+    val ramUsageMb: StateFlow<Int> = _ramUsageMb.asStateFlow()
 
     private val _uiState = MutableStateFlow(
         WebAppsUiState(
-            ramUsageMb = readAppRamUsageMb(),
-            cameraPaddingExtraDp = appSettingsStore.getCameraPaddingExtraDp()
+            cameraPaddingExtraDp = appSettingsStore.getCameraPaddingExtraDp(),
+            gridColumns = appSettingsStore.getGridColumns(),
+            gridRows = appSettingsStore.getGridRows(),
+            siteIconSizeDp = appSettingsStore.getSiteIconSizeDp(),
+            themeMode = initialThemeMode
         )
     )
     val uiState: StateFlow<WebAppsUiState> = _uiState.asStateFlow()
@@ -45,32 +61,49 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
         private set
 
     private var latestDbSites: List<SavedSiteEntity> = emptyList()
+    private var adBlockInitStarted = false
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
-            AdBlockEngine.ensureInitialized()
-        }
+        applyAppNightMode(initialThemeMode)
         viewModelScope.launch {
             repository.ensureSeededAndFetchMissingIcons()
         }
         viewModelScope.launch {
             repository.observeSites().collect { dbSites ->
                 latestDbSites = dbSites
+                if (!adBlockInitStarted && dbSites.any { it.adBlockEnabled }) {
+                    adBlockInitStarted = true
+                    launch(Dispatchers.IO) { AdBlockEngine.ensureInitialized() }
+                }
                 _uiState.update { current ->
+                    val refreshedSelected = current.selectedSite?.let { sel ->
+                        dbSites.firstOrNull { it.id == sel.id } ?: sel
+                    }
                     if (current.draggingId == null) {
-                        current.copy(sites = dbSites)
+                        current.copy(sites = dbSites, selectedSite = refreshedSelected)
                     } else {
-                        current
+                        current.copy(selectedSite = refreshedSelected)
                     }
                 }
             }
         }
-        viewModelScope.launch {
-            while (isActive) {
-                val ram = withContext(Dispatchers.Default) { readAppRamUsageMb() }
-                _uiState.update { it.copy(ramUsageMb = ram) }
-                delay(1500L)
+    }
+
+    fun setForegroundActive(isForeground: Boolean) {
+        if (isForeground) {
+            if (ramPollingJob?.isActive == true) return
+            ramPollingJob = viewModelScope.launch {
+                while (isActive) {
+                    val ram = withContext(Dispatchers.Default) { readAppRamUsageMb() }
+                    if (_ramUsageMb.value != ram) {
+                        _ramUsageMb.value = ram
+                    }
+                    delay(4000L)
+                }
             }
+        } else {
+            ramPollingJob?.cancel()
+            ramPollingJob = null
         }
     }
 
@@ -119,6 +152,66 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(cameraPaddingExtraDp = next) }
     }
 
+    fun setThemeMode(mode: AppThemeMode) {
+        val saved = appSettingsStore.setThemeMode(mode)
+        applyAppNightMode(saved)
+        _uiState.update { it.copy(themeMode = saved) }
+    }
+
+    fun increaseGridColumns() {
+        val next = appSettingsStore.setGridColumns(_uiState.value.gridColumns + 1)
+        _uiState.update { it.copy(gridColumns = next) }
+    }
+
+    fun decreaseGridColumns() {
+        val next = appSettingsStore.setGridColumns(_uiState.value.gridColumns - 1)
+        _uiState.update { it.copy(gridColumns = next) }
+    }
+
+    fun increaseGridRows() {
+        val next = appSettingsStore.setGridRows(_uiState.value.gridRows + 1)
+        _uiState.update { it.copy(gridRows = next) }
+    }
+
+    fun decreaseGridRows() {
+        val next = appSettingsStore.setGridRows(_uiState.value.gridRows - 1)
+        _uiState.update { it.copy(gridRows = next) }
+    }
+
+    fun increaseSiteIconSize() {
+        val next = appSettingsStore.setSiteIconSizeDp(
+            _uiState.value.siteIconSizeDp + AppSettingsStore.SITE_ICON_SIZE_STEP_DP
+        )
+        _uiState.update { it.copy(siteIconSizeDp = next) }
+    }
+
+    fun decreaseSiteIconSize() {
+        val next = appSettingsStore.setSiteIconSizeDp(
+            _uiState.value.siteIconSizeDp - AppSettingsStore.SITE_ICON_SIZE_STEP_DP
+        )
+        _uiState.update { it.copy(siteIconSizeDp = next) }
+    }
+
+    fun hasRequestedInitialNotificationPermission(): Boolean {
+        return appSettingsStore.hasRequestedInitialNotificationPermission()
+    }
+
+    fun markInitialNotificationPermissionRequested() {
+        appSettingsStore.markInitialNotificationPermissionRequested()
+    }
+
+    private fun applyAppNightMode(mode: AppThemeMode) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val uiModeManager = getApplication<Application>().getSystemService(UiModeManager::class.java)
+            val nightMode = when (mode) {
+                AppThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+                AppThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                AppThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+            }
+            uiModeManager?.setApplicationNightMode(nightMode)
+        }
+    }
+
     fun onPageUrlChanged(url: String) {
         activePageUrl = url
     }
@@ -130,11 +223,14 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onWebIconReceived(pageUrl: String, icon: Bitmap) {
-        WebMediaBridge.updateSiteIcon(icon)
         val activeSite = _uiState.value.selectedSite ?: return
+        val persistedSite = latestDbSites.firstOrNull { it.id == activeSite.id } ?: activeSite
+        if (persistedSite.iconPng != null) return
+
+        WebMediaBridge.updateSiteIcon(icon)
         if (sameHost(activeSite.url, pageUrl)) {
             viewModelScope.launch {
-                repository.updateIconFromBitmap(activeSite.id, icon)
+                repository.updateIconIfMissingFromBitmap(activeSite.id, icon)
             }
         }
     }
@@ -151,20 +247,28 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(menuSiteId = null, draggingId = siteId) }
     }
 
-    fun swapSites(fromIndex: Int, toIndex: Int) {
+    fun moveOrSwapSite(fromSlot: Int, toSlot: Int) {
+        if (fromSlot < 0 || toSlot < 0 || fromSlot == toSlot) return
         val currentSites = _uiState.value.sites
-        if (fromIndex !in currentSites.indices || toIndex !in currentSites.indices || fromIndex == toIndex) {
-            return
-        }
-        val first = currentSites[fromIndex]
-        val second = currentSites[toIndex]
-        val updated = currentSites.toMutableList().apply {
-            this[fromIndex] = second.copy(position = first.position)
-            this[toIndex] = first.copy(position = second.position)
-        }
+        val movingSite = currentSites.firstOrNull { it.position == fromSlot } ?: return
+        val occupantSite = currentSites.firstOrNull { it.position == toSlot && it.id != movingSite.id }
+        val updated = currentSites.map { site ->
+            when (site.id) {
+                movingSite.id -> site.copy(position = toSlot)
+                occupantSite?.id -> site.copy(position = fromSlot)
+                else -> site
+            }
+        }.sortedBy { it.position }
         _uiState.update { it.copy(sites = updated) }
         viewModelScope.launch {
-            repository.swapPositions(first, second)
+            gridMoveMutex.withLock {
+                repository.moveToSlot(
+                    movingId = movingSite.id,
+                    fromSlot = fromSlot,
+                    toSlot = toSlot,
+                    occupantId = occupantSite?.id
+                )
+            }
         }
     }
 
@@ -172,23 +276,24 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(draggingId = null) }
     }
 
-    fun openAddDialog() {
-        _uiState.update { it.copy(showAddDialog = true) }
+    fun openAddDialog(targetSlot: Int? = null) {
+        _uiState.update { it.copy(menuSiteId = null, showAddDialog = true, addTargetSlot = targetSlot) }
     }
 
     fun dismissAddDialog() {
         if (!_uiState.value.isSavingSite) {
-            _uiState.update { it.copy(showAddDialog = false) }
+            _uiState.update { it.copy(showAddDialog = false, addTargetSlot = null) }
         }
     }
 
     fun saveNewSite(name: String, url: String) {
         if (_uiState.value.isSavingSite || url.isBlank()) return
+        val targetSlot = _uiState.value.addTargetSlot
         _uiState.update { it.copy(isSavingSite = true) }
         viewModelScope.launch {
             try {
-                repository.addSite(name, url)
-                _uiState.update { it.copy(showAddDialog = false) }
+                repository.addSite(name, url, targetSlot)
+                _uiState.update { it.copy(showAddDialog = false, addTargetSlot = null) }
             } finally {
                 _uiState.update { it.copy(isSavingSite = false) }
             }
@@ -263,10 +368,10 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(showAppSettingsDialog = false) }
     }
 
+    @Synchronized
     private fun readAppRamUsageMb(): Int {
-        val memInfo = Debug.MemoryInfo()
-        Debug.getMemoryInfo(memInfo)
-        return (memInfo.totalPss / 1024f).toInt().coerceAtLeast(1)
+        Debug.getMemoryInfo(reusableMemInfo)
+        return (reusableMemInfo.totalPss / 1024f).toInt().coerceAtLeast(1)
     }
 
     private fun sameHost(firstUrl: String, secondUrl: String): Boolean {

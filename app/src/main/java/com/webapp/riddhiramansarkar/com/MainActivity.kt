@@ -2,6 +2,7 @@ package com.webapp.riddhiramansarkar.com
 
 import android.Manifest
 import android.app.Activity
+import android.content.ComponentCallbacks2
 import android.os.Build
 import android.os.Bundle
 import android.webkit.ServiceWorkerClient
@@ -15,15 +16,21 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import com.webapp.riddhiramansarkar.com.adblock.WebRequestBlocker
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
+import com.webapp.riddhiramansarkar.com.model.AppThemeMode
+import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
 import com.webapp.riddhiramansarkar.com.ui.view.AppSettingsDialog
 import com.webapp.riddhiramansarkar.com.ui.view.BackgroundWebViewPool
 import com.webapp.riddhiramansarkar.com.ui.view.FullscreenWebViewScreen
@@ -33,6 +40,9 @@ import com.webapp.riddhiramansarkar.com.ui.view.WebsiteEditorDialog
 import com.webapp.riddhiramansarkar.com.ui.view.WebsiteSettingsDialog
 import com.webapp.riddhiramansarkar.com.ui.theme.WebAppsTheme
 import com.webapp.riddhiramansarkar.com.ui.viewmodel.WebAppsViewModel
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 class MainActivity : ComponentActivity() {
 
@@ -56,9 +66,39 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            WebAppsTheme {
-                WebAppsRoot(viewModel = viewModel)
+            val themeMode by remember(viewModel) {
+                viewModel.uiState.map { it.themeMode }.distinctUntilChanged()
+            }.collectAsState(initial = viewModel.uiState.value.themeMode)
+            val systemDark = isSystemInDarkTheme()
+            val resolvedDarkTheme = when (themeMode) {
+                AppThemeMode.SYSTEM -> systemDark
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.DARK -> true
             }
+            WebAppsTheme(darkTheme = resolvedDarkTheme) {
+                WebAppsRoot(
+                    viewModel = viewModel,
+                    resolvedDarkTheme = resolvedDarkTheme
+                )
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.setForegroundActive(true)
+    }
+
+    override fun onStop() {
+        viewModel.setForegroundActive(false)
+        super.onStop()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        @Suppress("DEPRECATION")
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            SiteIconMemoryCache.clear()
         }
     }
 
@@ -71,15 +111,42 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun WebAppsRoot(viewModel: WebAppsViewModel) {
+private fun WebAppsRoot(
+    viewModel: WebAppsViewModel,
+    resolvedDarkTheme: Boolean
+) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     var askedPermissionForCurrentPlayback by remember { mutableStateOf(false) }
+    var hasNotificationPermission by remember {
+        mutableStateOf(WebMediaBridge.hasNotificationPermission(context))
+    }
+    val webBgColor = MaterialTheme.colorScheme.background.toArgb()
+
+    LaunchedEffect(uiState.themeMode, resolvedDarkTheme, webBgColor) {
+        BackgroundWebViewPool.updateThemeForAllSessions(
+            context = context,
+            themeMode = uiState.themeMode,
+            isDarkTheme = resolvedDarkTheme,
+            webBgColor = webBgColor
+        )
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        hasNotificationPermission = granted || WebMediaBridge.hasNotificationPermission(context)
         WebMediaBridge.onNotificationPermissionResult(granted)
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !WebMediaBridge.hasNotificationPermission(context) &&
+            !viewModel.hasRequestedInitialNotificationPermission()
+        ) {
+            viewModel.markInitialNotificationPermissionRequested()
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     fun requestNotificationPermissionIfNeeded() {
@@ -88,11 +155,15 @@ private fun WebAppsRoot(viewModel: WebAppsViewModel) {
             !askedPermissionForCurrentPlayback
         ) {
             askedPermissionForCurrentPlayback = true
+            viewModel.markInitialNotificationPermissionRequested()
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
-    SystemBarsFullscreenEffect(isFullscreen = uiState.selectedSite != null)
+    SystemBarsFullscreenEffect(
+        isFullscreen = uiState.selectedSite != null,
+        isDarkTheme = resolvedDarkTheme
+    )
 
     val activeSite = uiState.selectedSite
     if (activeSite == null) {
@@ -102,14 +173,18 @@ private fun WebAppsRoot(viewModel: WebAppsViewModel) {
 
         SavedSitesGridScreen(
             sites = uiState.sites,
+            gridColumns = uiState.gridColumns,
+            gridRows = uiState.gridRows,
+            siteIconSizeDp = uiState.siteIconSizeDp,
             draggingId = uiState.draggingId,
             menuSiteId = uiState.menuSiteId,
-            ramUsageMb = uiState.ramUsageMb,
+            ramUsageMbFlow = viewModel.ramUsageMb,
             onDismissMenu = viewModel::dismissSiteMenu,
             onOpenMenu = viewModel::openSiteMenu,
             onStartDragging = viewModel::startDragging,
             onFinishDragging = viewModel::finishDragging,
-            onAddClick = viewModel::openAddDialog,
+            onAddClick = { viewModel.openAddDialog() },
+            onEmptySlotClick = { slotIndex -> viewModel.openAddDialog(targetSlot = slotIndex) },
             onAppSettingsClick = viewModel::openAppSettings,
             onSiteClick = { site ->
                 askedPermissionForCurrentPlayback = false
@@ -118,7 +193,7 @@ private fun WebAppsRoot(viewModel: WebAppsViewModel) {
             onEditSite = viewModel::openEditDialog,
             onDeleteSite = viewModel::deleteSite,
             onSiteSettings = viewModel::openSiteSettings,
-            onSwapPositions = viewModel::swapSites
+            onMoveOrSwapSlot = viewModel::moveOrSwapSite
         )
 
         if (uiState.showAddDialog) {
@@ -163,8 +238,19 @@ private fun WebAppsRoot(viewModel: WebAppsViewModel) {
 
         if (uiState.showAppSettingsDialog) {
             AppSettingsDialog(
-                hasNotificationPermission = WebMediaBridge.hasNotificationPermission(context),
+                hasNotificationPermission = hasNotificationPermission,
                 cameraPaddingExtraDp = uiState.cameraPaddingExtraDp,
+                gridColumns = uiState.gridColumns,
+                gridRows = uiState.gridRows,
+                siteIconSizeDp = uiState.siteIconSizeDp,
+                themeMode = uiState.themeMode,
+                onThemeModeChange = viewModel::setThemeMode,
+                onIncreaseGridColumns = viewModel::increaseGridColumns,
+                onDecreaseGridColumns = viewModel::decreaseGridColumns,
+                onIncreaseGridRows = viewModel::increaseGridRows,
+                onDecreaseGridRows = viewModel::decreaseGridRows,
+                onIncreaseSiteIconSize = viewModel::increaseSiteIconSize,
+                onDecreaseSiteIconSize = viewModel::decreaseSiteIconSize,
                 onIncreaseCameraPadding = viewModel::increaseCameraPadding,
                 onDecreaseCameraPadding = viewModel::decreaseCameraPadding,
                 onRequestNotificationPermission = {
@@ -178,9 +264,11 @@ private fun WebAppsRoot(viewModel: WebAppsViewModel) {
     } else {
         FullscreenWebViewScreen(
             site = activeSite,
+            themeMode = uiState.themeMode,
+            isDarkTheme = resolvedDarkTheme,
             canGoBack = uiState.canGoBack,
             canGoForward = uiState.canGoForward,
-            ramUsageMb = uiState.ramUsageMb,
+            ramUsageMbFlow = viewModel.ramUsageMb,
             cameraPaddingExtraDp = uiState.cameraPaddingExtraDp,
             pageThemeColorArgb = uiState.pageThemeColorArgb,
             getActivePageUrl = { viewModel.activePageUrl },

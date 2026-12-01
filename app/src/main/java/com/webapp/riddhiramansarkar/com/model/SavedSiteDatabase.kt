@@ -71,8 +71,8 @@ interface SavedSiteDao {
     @Query("SELECT COUNT(*) FROM saved_sites")
     suspend fun count(): Int
 
-    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM saved_sites")
-    suspend fun nextPosition(): Int
+    @Query("SELECT position FROM saved_sites")
+    suspend fun getAllPositions(): List<Int>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(site: SavedSiteEntity)
@@ -83,8 +83,8 @@ interface SavedSiteDao {
     @Query("UPDATE saved_sites SET position = :position WHERE id = :id")
     suspend fun updatePosition(id: String, position: Int)
 
-    @Query("UPDATE saved_sites SET iconPng = :iconPng WHERE id = :id")
-    suspend fun updateIcon(id: String, iconPng: ByteArray)
+    @Query("UPDATE saved_sites SET iconPng = :iconPng WHERE id = :id AND iconPng IS NULL")
+    suspend fun updateIconIfMissing(id: String, iconPng: ByteArray): Int
 
     @Query(
         "UPDATE saved_sites SET name = :name, url = :url, badgeText = :badgeText, " +
@@ -115,14 +115,16 @@ interface SavedSiteDao {
     suspend fun deleteById(id: String)
 
     @Transaction
-    suspend fun swapPositions(
-        firstId: String,
-        firstNewPosition: Int,
-        secondId: String,
-        secondNewPosition: Int
+    suspend fun moveToSlot(
+        movingId: String,
+        fromSlot: Int,
+        toSlot: Int,
+        occupantId: String?
     ) {
-        updatePosition(firstId, firstNewPosition)
-        updatePosition(secondId, secondNewPosition)
+        if (occupantId != null && occupantId != movingId) {
+            updatePosition(occupantId, fromSlot)
+        }
+        updatePosition(movingId, toSlot)
     }
 }
 
@@ -155,6 +157,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "webapps.db"
                 )
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
             }

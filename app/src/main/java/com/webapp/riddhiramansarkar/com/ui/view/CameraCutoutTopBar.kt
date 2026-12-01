@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun CameraCutoutTopBar(
@@ -26,10 +29,12 @@ fun CameraCutoutTopBar(
     contentColor: Color,
     canGoBack: Boolean,
     canGoForward: Boolean,
-    ramUsageMb: Int,
+    isRefreshing: Boolean,
+    ramUsageMbFlow: StateFlow<Int>,
     onExitHome: () -> Unit,
     onBack: () -> Unit,
-    onForward: () -> Unit
+    onForward: () -> Unit,
+    onReload: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -47,9 +52,9 @@ fun CameraCutoutTopBar(
         Spacer(modifier = Modifier.width(2.dp))
         ChevronButton(
             isLeft = true,
-            enabled = canGoBack,
+            enabled = true,
             tint = contentColor,
-            description = "Previous page",
+            description = if (canGoBack) "Previous page" else "Exit to home screen",
             onClick = onBack
         )
         Spacer(modifier = Modifier.width(2.dp))
@@ -61,24 +66,43 @@ fun CameraCutoutTopBar(
             onClick = onForward
         )
         Spacer(modifier = Modifier.weight(1f))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .padding(end = 4.dp)
-                .semantics { contentDescription = "App RAM usage $ramUsageMb MB" }
-        ) {
-            RamChipIcon(
-                tint = contentColor.copy(alpha = 0.9f),
-                size = 20.dp
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "$ramUsageMb MB",
-                color = contentColor.copy(alpha = 0.9f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
+        ReloadIconButton(
+            tint = contentColor,
+            isRefreshing = isRefreshing,
+            description = "Reload page",
+            onClick = onReload
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        TopBarRamIndicator(
+            ramUsageMbFlow = ramUsageMbFlow,
+            contentColor = contentColor
+        )
+    }
+}
+
+@Composable
+private fun TopBarRamIndicator(
+    ramUsageMbFlow: StateFlow<Int>,
+    contentColor: Color
+) {
+    val ramUsageMb by ramUsageMbFlow.collectAsState()
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(end = 4.dp)
+            .semantics { contentDescription = "App RAM usage $ramUsageMb MB" }
+    ) {
+        RamChipIcon(
+            tint = contentColor.copy(alpha = 0.9f),
+            size = 18.dp
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = "$ramUsageMb MB",
+            color = contentColor.copy(alpha = 0.9f),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
     }
 }

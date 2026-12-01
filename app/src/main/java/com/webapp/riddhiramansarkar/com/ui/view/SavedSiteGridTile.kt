@@ -1,6 +1,5 @@
 package com.webapp.riddhiramansarkar.com.ui.view
 
-import android.graphics.BitmapFactory
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -8,11 +7,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -38,11 +37,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
+import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SavedSiteGridTile(
     site: SavedSiteEntity,
+    iconSizeDp: Int,
     isDragging: Boolean,
     isMenuOpen: Boolean,
     dragDelta: Offset,
@@ -52,10 +53,8 @@ fun SavedSiteGridTile(
     onDeleteClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
-    val iconBitmap = remember(site.iconPng) {
-        site.iconPng?.let { bytes ->
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-        }
+    val iconBitmap = remember(site.id, site.iconPng) {
+        SiteIconMemoryCache.getOrDecode(site.id, site.iconPng)
     }
     val tileScale by animateFloatAsState(
         targetValue = when {
@@ -66,6 +65,15 @@ fun SavedSiteGridTile(
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "tileScale"
     )
+    val iconCornerDp = (iconSizeDp * 0.36f).dp
+    val innerPadDp = (iconSizeDp * 0.12f).dp
+    val innerClipDp = (iconSizeDp * 0.21f).dp
+    val badgeFontSp = (iconSizeDp * (if (site.badgeText.length >= 3) 0.27f else 0.33f)).sp
+    val labelStyle = if (iconSizeDp < 54) {
+        MaterialTheme.typography.labelMedium
+    } else {
+        MaterialTheme.typography.bodyMedium
+    }
 
     Box(contentAlignment = Alignment.Center) {
         Column(
@@ -92,7 +100,7 @@ fun SavedSiteGridTile(
                 .padding(vertical = 8.dp, horizontal = 4.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(iconCornerDp),
                 color = if (iconBitmap != null) {
                     MaterialTheme.colorScheme.surfaceContainerLowest
                 } else {
@@ -100,7 +108,10 @@ fun SavedSiteGridTile(
                 },
                 tonalElevation = if (isDragging) 8.dp else 2.dp,
                 shadowElevation = if (isDragging) 12.dp else 2.dp,
-                modifier = Modifier.size(66.dp)
+                modifier = Modifier
+                    .sizeIn(maxWidth = iconSizeDp.dp)
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
             ) {
                 if (iconBitmap != null) {
                     Image(
@@ -109,15 +120,15 @@ fun SavedSiteGridTile(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(8.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .padding(innerPadDp)
+                            .clip(RoundedCornerShape(innerClipDp))
                     )
                 } else {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = site.badgeText,
                             color = Color.White,
-                            fontSize = if (site.badgeText.length >= 3) 18.sp else 22.sp,
+                            fontSize = badgeFontSp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -126,7 +137,7 @@ fun SavedSiteGridTile(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = site.name,
-                style = MaterialTheme.typography.bodyMedium,
+                style = labelStyle,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
