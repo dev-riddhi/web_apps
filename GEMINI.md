@@ -75,7 +75,7 @@ WebApps/
 ### A. App Settings Window (`AppSettingsScreen.kt`)
 - App Settings operates in a separate full-window screen (`AppSettingsScreen.kt`) with a Material 3 TopAppBar and edge-to-edge system insets, replacing popup dialogs.
 - Grid Column Bounds: `3` to `5` columns.
-- Grid Row Bounds: `5` to `5` rows.
+- Grid Row Bounds: `5` to `7` rows.
 - Camera Cutout Padding Bounds: `4 dp` to `16 dp` with `+2 dp` / `-2 dp` steps.
 - Empty grid slot clicks do **not** open website creation; adding websites is done via the Floating Action Button (`+`).
 

@@ -100,7 +100,7 @@ class AppSettingsStore(context: Context) {
 
         const val DEFAULT_GRID_ROWS = 5
         const val MIN_GRID_ROWS = 5
-        const val MAX_GRID_ROWS = 5
+        const val MAX_GRID_ROWS = 7
 
         const val DEFAULT_SITE_ICON_SIZE_DP = 66
         const val MIN_SITE_ICON_SIZE_DP = 42
