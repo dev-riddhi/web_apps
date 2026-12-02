@@ -1,8 +1,7 @@
 # ==============================================================================
 # github_release.ps1 - Local Release Build & GitHub Release Publishing Script
 # ==============================================================================
-Set-StrictMode -Version Latest
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"
 
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host " WebApps Local Build & GitHub Release System" -ForegroundColor Cyan
@@ -76,14 +75,12 @@ if (-not $ghInstalled) {
 Write-Host "[5/5] Publishing Release $tagName to GitHub..." -ForegroundColor Yellow
 $repo = "dev-riddhi/web_apps"
 
-# Check if tag/release already exists
-$releaseExists = & gh release view $tagName --repo $repo 2>$null
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "      Release $tagName already exists on GitHub. Uploading updated assets..." -ForegroundColor Yellow
+# Try creating release first; if it already exists, upload/clobber assets
+& gh release create $tagName $apkPath update.json --repo $repo --title "Release $tagName" --notes $releaseNotes 2>$null
+
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "      Release $tagName exists. Updating assets..." -ForegroundColor Yellow
     & gh release upload $tagName $apkPath update.json --repo $repo --clobber
-} else {
-    Write-Host "      Creating new GitHub release $tagName..." -ForegroundColor Yellow
-    & gh release create $tagName $apkPath update.json --repo $repo --title "Release $tagName" --notes $releaseNotes
 }
 
 if ($LASTEXITCODE -eq 0) {
