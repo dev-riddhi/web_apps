@@ -85,15 +85,19 @@ fun SavedSitesGridScreen(
 ) {
     val gridState = rememberLazyGridState()
     val haptic = LocalHapticFeedback.current
-    val sitesBySlot = remember(sites) { buildSlotSiteMap(sites) }
     val safeColumns = gridColumns.coerceAtLeast(1)
     val safeRows = gridRows.coerceAtLeast(1)
-    val totalGridSlots = remember(sitesBySlot, safeColumns, safeRows) {
+    val totalGridSlots = remember(sites.size, safeColumns, safeRows) {
         val baseSlots = safeColumns * safeRows
-        val maxOccupied = sitesBySlot.keys.maxOrNull() ?: -1
-        val neededSlots = ((maxOccupied + 1 + safeColumns - 1) / safeColumns) * safeColumns
+        val siteCount = sites.size
+        val neededSlots = if (siteCount > 0) {
+            ((siteCount + safeColumns - 1) / safeColumns) * safeColumns
+        } else {
+            0
+        }
         maxOf(baseSlots, neededSlots)
     }
+    val sitesBySlot = remember(sites, totalGridSlots) { buildSlotSiteMap(sites, totalGridSlots) }
 
     val currentSites by rememberUpdatedState(sites)
     val currentSitesBySlot by rememberUpdatedState(sitesBySlot)
@@ -437,12 +441,12 @@ private fun EmptyGridSlotTile(
     }
 }
 
-internal fun buildSlotSiteMap(sites: List<SavedSiteEntity>): Map<Int, SavedSiteEntity> {
+internal fun buildSlotSiteMap(sites: List<SavedSiteEntity>, maxSlots: Int): Map<Int, SavedSiteEntity> {
     val map = LinkedHashMap<Int, SavedSiteEntity>(sites.size)
     val overflow = mutableListOf<SavedSiteEntity>()
     for (site in sites.sortedBy { it.position }) {
         val pos = site.position
-        if (pos >= 0 && !map.containsKey(pos)) {
+        if (pos in 0 until maxSlots && !map.containsKey(pos)) {
             map[pos] = site
         } else {
             overflow.add(site)
