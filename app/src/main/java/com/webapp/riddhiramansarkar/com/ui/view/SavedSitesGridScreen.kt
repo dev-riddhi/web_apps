@@ -1,6 +1,5 @@
 package com.webapp.riddhiramansarkar.com.ui.view
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -23,15 +22,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FloatingActionButtonMenu
-import androidx.compose.material3.FloatingActionButtonMenuItem
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleFloatingActionButton
-import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,20 +42,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import kotlinx.coroutines.flow.StateFlow
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+enum class HomeNavigationTab {
+    HOME,
+    TASKS,
+    SETTINGS
+}
+
 @Composable
 fun SavedSitesGridScreen(
     sites: List<SavedSiteEntity>,
@@ -97,11 +98,92 @@ fun SavedSitesGridScreen(
     val currentSites by rememberUpdatedState(sites)
     val currentSitesBySlot by rememberUpdatedState(sitesBySlot)
     var dragDelta by remember { mutableStateOf(Offset.Zero) }
-    var fabMenuExpanded by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(HomeNavigationTab.HOME) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        contentWindowInsets = WindowInsets.safeDrawing
+        contentWindowInsets = WindowInsets.safeDrawing,
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 3.dp
+            ) {
+                NavigationBarItem(
+                    selected = selectedTab == HomeNavigationTab.HOME,
+                    onClick = { selectedTab = HomeNavigationTab.HOME },
+                    icon = {
+                        HomeIconButton(
+                            tint = if (selectedTab == HomeNavigationTab.HOME) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            description = "Home Grid",
+                            onClick = { selectedTab = HomeNavigationTab.HOME }
+                        )
+                    },
+                    label = { Text("Home") }
+                )
+
+                NavigationBarItem(
+                    selected = selectedTab == HomeNavigationTab.TASKS,
+                    onClick = {
+                        selectedTab = HomeNavigationTab.TASKS
+                        onTasksClick()
+                    },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (runningTasksCount > 0) {
+                                    Badge { Text("$runningTasksCount") }
+                                }
+                            }
+                        ) {
+                            TasksWindowIcon(
+                                tint = if (selectedTab == HomeNavigationTab.TASKS) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                size = 20.dp
+                            )
+                        }
+                    },
+                    label = { Text("Tasks") }
+                )
+
+                NavigationBarItem(
+                    selected = false,
+                    onClick = onAddClick,
+                    icon = {
+                        PlusIcon(
+                            tint = MaterialTheme.colorScheme.primary,
+                            size = 22.dp
+                        )
+                    },
+                    label = { Text("Add") }
+                )
+
+                NavigationBarItem(
+                    selected = selectedTab == HomeNavigationTab.SETTINGS,
+                    onClick = {
+                        selectedTab = HomeNavigationTab.SETTINGS
+                        onAppSettingsClick()
+                    },
+                    icon = {
+                        GearIcon(
+                            tint = if (selectedTab == HomeNavigationTab.SETTINGS) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            size = 20.dp
+                        )
+                    },
+                    label = { Text("Settings") }
+                )
+            }
+        }
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -115,7 +197,7 @@ fun SavedSitesGridScreen(
                     start = 16.dp,
                     end = 16.dp,
                     top = 16.dp,
-                    bottom = 96.dp
+                    bottom = 24.dp
                 ),
                 horizontalArrangement = Arrangement.spacedBy(if (safeColumns >= 4) 8.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (safeRows >= 7) 12.dp else 20.dp),
@@ -157,7 +239,6 @@ fun SavedSitesGridScreen(
 
                             if (!longPressTriggered) return@awaitEachGesture
 
-                            fabMenuExpanded = false
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onOpenMenu(hitSite.id)
 
@@ -242,7 +323,6 @@ fun SavedSitesGridScreen(
                                 dragDelta = if (isDraggingTile) dragDelta else Offset.Zero,
                                 onClick = {
                                     if (draggingId == null && menuSiteId == null) {
-                                        fabMenuExpanded = false
                                         onSiteClick(site)
                                     }
                                 },
@@ -258,7 +338,6 @@ fun SavedSitesGridScreen(
                                 isDragActive = draggingId != null,
                                 onClick = {
                                     if (draggingId == null && menuSiteId == null) {
-                                        fabMenuExpanded = false
                                         onEmptySlotClick(slotIndex)
                                     }
                                 }
@@ -272,88 +351,8 @@ fun SavedSitesGridScreen(
                 ramUsageMbFlow = ramUsageMbFlow,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 16.dp, bottom = 22.dp)
+                    .padding(start = 16.dp, bottom = 16.dp)
             )
-
-            FloatingActionButtonMenu(
-                expanded = fabMenuExpanded,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 12.dp, bottom = 12.dp),
-                button = {
-                    val iconRotation by animateFloatAsState(
-                        targetValue = if (fabMenuExpanded) 45f else 0f,
-                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                        label = "fabIconRotation"
-                    )
-                    ToggleFloatingActionButton(
-                        checked = fabMenuExpanded,
-                        onCheckedChange = { fabMenuExpanded = it },
-                        modifier = Modifier.semantics {
-                            traversalIndex = 0f
-                            contentDescription = if (fabMenuExpanded) "Close menu" else "Open menu"
-                        }
-                    ) {
-                        val iconTint = if (checkedProgress > 0.5f) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        }
-                        Box(
-                            modifier = Modifier
-                                .animateIcon({ checkedProgress })
-                                .graphicsLayer { rotationZ = iconRotation }
-                        ) {
-                            PlusIcon(tint = iconTint, size = 22.dp)
-                        }
-                    }
-                }
-            ) {
-                FloatingActionButtonMenuItem(
-                    onClick = {
-                        fabMenuExpanded = false
-                        onTasksClick()
-                    },
-                    icon = {
-                        TasksWindowIcon(
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            size = 20.dp
-                        )
-                    },
-                    text = { Text(if (runningTasksCount > 0) "Tasks ($runningTasksCount)" else "Tasks") },
-                    modifier = Modifier.semantics { traversalIndex = 1f }
-                )
-
-                FloatingActionButtonMenuItem(
-                    onClick = {
-                        fabMenuExpanded = false
-                        onAppSettingsClick()
-                    },
-                    icon = {
-                        GearIcon(
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            size = 20.dp
-                        )
-                    },
-                    text = { Text("Settings") },
-                    modifier = Modifier.semantics { traversalIndex = 2f }
-                )
-
-                FloatingActionButtonMenuItem(
-                    onClick = {
-                        fabMenuExpanded = false
-                        onAddClick()
-                    },
-                    icon = {
-                        PlusIcon(
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            size = 20.dp
-                        )
-                    },
-                    text = { Text("Add website") },
-                    modifier = Modifier.semantics { traversalIndex = 3f }
-                )
-            }
         }
     }
 }

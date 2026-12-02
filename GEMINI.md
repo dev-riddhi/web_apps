@@ -73,7 +73,14 @@ WebApps/
 
 ## 3. Core Technical Conventions & Rules
 
-### A. Doubly Linked List Task Manager (`WebTaskLinkedList.kt` & `RunningTasksOverlay.kt`)
+### A. Bottom Navigation Bar & Navigation Pages
+- The home screen layout uses a Material 3 **NavigationBar** at the bottom (Home, Tasks, Add, Settings) replacing the old toggle FAB menu.
+- **Home:** Displays the saved website grid.
+- **Tasks:** Displays the running background website task cards with active task count badge.
+- **Add:** Opens the "Add Website" dialog.
+- **Settings:** Opens the full-window App Settings screen.
+
+### B. Doubly Linked List Task Manager (`WebTaskLinkedList.kt` & `RunningTasksOverlay.kt`)
 - Active running websites are managed via a custom **Doubly Linked List** (`WebTaskLinkedList.kt`) storing `WebTaskNode` instances in memory order.
 - **Tasks Window (`RunningTasksOverlay.kt`):**
   - Shows all running websites as horizontal cards slidable left and right.
@@ -83,14 +90,14 @@ WebApps/
   - All websites preserve state across tabs by default.
   - Per-site setting **"Keep running on app exit or locking phone"** controls whether a site remains active in background service when app is closed or screen is locked.
 
-### B. App Settings Window (`AppSettingsScreen.kt`)
+### C. App Settings Window (`AppSettingsScreen.kt`)
 - App Settings operates in a separate full-window screen (`AppSettingsScreen.kt`) with a Material 3 TopAppBar and edge-to-edge system insets, replacing popup dialogs.
 - Grid Column Bounds: `3` to `5` columns.
 - Grid Row Bounds: `5` to `7` rows.
 - Camera Cutout Padding Bounds: `4 dp` to `16 dp` with `+2 dp` / `-2 dp` steps.
-- Empty grid slot clicks do **not** open website creation; adding websites is done via the Floating Action Button (`+`).
+- Empty grid slot clicks do **not** open website creation; adding websites is done via the Add button.
 
-### C. Local Release Build & GitHub Release Workflow (`github_release.ps1` / `release.sh`)
+### D. Local Release Build & GitHub Release Workflow (`github_release.ps1` / `release.sh`)
 - Local release builds are created locally on developer machine and published via GitHub CLI (`gh`).
 - **Workflow:**
   1. Run `.\github_release.ps1` (or `./release.sh`).
@@ -100,7 +107,7 @@ WebApps/
   5. Generates `update.json` containing `applicationId`, `versionCode`, `versionName`, `sha256`, `downloadUrl`, and `releaseNotes`.
   6. Uses `gh release create v$versionName` (or `gh release upload`) to publish the release with assets to `dev-riddhi/web_apps`.
 
-### D. In-App GitHub Update System (`AppUpdateManager.kt`)
+### E. In-App GitHub Update System (`AppUpdateManager.kt`)
 - Checks GitHub Releases public API (`https://api.github.com/repos/dev-riddhi/web_apps/releases/latest`).
 - Fetches and parses `update.json` from the latest release assets.
 - Compares remote `versionCode` with installed app `versionCode`.
@@ -108,18 +115,18 @@ WebApps/
 - **Security Rule:** Computes SHA-256 checksum of downloaded APK and verifies matching hash before triggering installation.
 - Triggers native Android Package Installer using `FileProvider` (`com.webapp.riddhiramansarkar.com.fileprovider`) and `Intent.ACTION_VIEW`. Handles `REQUEST_INSTALL_PACKAGES` permission on Android 8.0+.
 
-### E. JNI & Native Safety (`AdBlockEngine.kt`)
+### F. JNI & Native Safety (`AdBlockEngine.kt`)
 - `AdBlockEngine` loads `librust_adblock_jni.so`.
 - **Rule:** Never execute raw native methods without wrapping `System.loadLibrary` in exception handlers (`try-catch`).
 - **Rule:** Guard all native functions with `isNativeLoaded` to prevent `UnsatisfiedLinkError` or `ExceptionInInitializerError` on unsupported ABIs or stripped binaries.
 - **Rule:** Maintain `@Keep` annotation on `AdBlockEngine` and preserve native signatures in `proguard-rules.pro`.
 
-### F. ProGuard & R8 Optimization Rules (`app/build.gradle.kts`)
+### G. ProGuard & R8 Optimization Rules (`app/build.gradle.kts`)
 - Do **NOT** specify `optimization { packageScope = setOf("androidx.**", "kotlin.**") }` in `build.gradle.kts`. This breaks internal package-private visibility of Kotlin standard library classes in minified builds.
 - Always annotate classes used reflectively (such as `@JavascriptInterface` bridges like `JsBridge`) with `@androidx.annotation.Keep`.
 - Ensure `app/proguard-rules.pro` includes rules for `@Keep` classes, `@JavascriptInterface` methods, Room Database entities, FileProvider, and WebKit components.
 
-### G. WebView Pool & Background Playback (`BackgroundWebViewPool.kt`)
+### H. WebView Pool & Background Playback (`BackgroundWebViewPool.kt`)
 - `BackgroundWebViewPool` acquires and retains WebView instances per site ID to preserve page state when navigating.
 - Ensure `allowBackgroundPlayback` is synced when sites configure **"Keep running on app exit or locking phone"**.
 - Always call `destroy(siteId)` or `destroyAll()` when deleting sites or closing app processes.
