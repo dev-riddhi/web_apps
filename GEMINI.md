@@ -73,29 +73,26 @@ WebApps/
 
 ## 3. Core Technical Conventions & Rules
 
-### A. Bottom Navigation Bar & Normal Page Views
-- The home screen uses a Material 3 **NavigationBar** switching between normal full page views (`Home`, `Tasks`, `Add`, `Settings`) in the screen body (no windowed dialogs or overlays for main tabs).
-- **Home (`SavedSitesGridScreen.kt`):** Displays launcher website grid.
-- **Tasks (`RunningTasksScreen.kt`):** Normal full page view showing active running website task cards (slidable left/right, swipe UP/DOWN to close, and Close All button).
-- **Add (`AddWebsiteScreen.kt`):** Normal full page form view to add a website.
-- **Settings (`AppSettingsScreen.kt`):** Normal full page view for app settings.
+### A. Home Grid & RAM Card
+- Grid launcher sectors use `Arrangement.SpaceEvenly` to distribute grid tiles evenly across available visible height.
+- Website icons can be moved into **any** slot in the grid (empty or occupied).
+- **RAM Card on Home:** Positioned at the **TOP** of the home grid layout. Shows total app RAM and detailed memory usage chips for each active background website task.
+- **RAM Card Toggle:** Can be shown or hidden via a toggle switch in Settings.
 
-### B. Doubly Linked List Task Manager (`WebTaskLinkedList.kt` & `RunningTasksScreen.kt`)
+### B. Categorized App Settings Page (`AppSettingsScreen.kt`)
+- Divided into Material 3 elevated section cards:
+  1. **Appearance & Display** (App Theme, RAM Card visibility toggle, Camera Cutout Extra Padding)
+  2. **Home Grid Layout** (Grid Columns, Grid Rows, Website Icon Size)
+  3. **Permissions & Background Controls** (Media Notification Permission status)
+  4. **App Updates** (Installed Version, Check Updates, Update Banner)
+  5. **Creator Signature** (Signature card)
+
+### C. Doubly Linked List Task Manager (`WebTaskLinkedList.kt` & `RunningTasksScreen.kt`)
 - Active running websites are managed via a custom **Doubly Linked List** (`WebTaskLinkedList.kt`) storing `WebTaskNode` instances in memory order.
 - **Tasks View (`RunningTasksScreen.kt`):**
   - Shows all running websites as horizontal cards slidable left and right.
   - **Swipe Gesture:** Swiping a card **UP** or **DOWN** removes the site from `WebTaskLinkedList` and destroys its WebView session.
   - **Close All Button:** A prominent **Close All Tabs** button with a cross icon at the bottom destroys all active sessions in one tap.
-- **Background & Lock Behavior:**
-  - All websites preserve state across tabs by default.
-  - Per-site setting **"Keep running on app exit or locking phone"** controls whether a site remains active in background service when app is closed or screen is locked.
-
-### C. App Settings Window (`AppSettingsScreen.kt`)
-- App Settings operates as a normal full-page view (`AppSettingsScreen.kt`) with a Material 3 TopAppBar and edge-to-edge system insets.
-- Grid Column Bounds: `3` to `5` columns.
-- Grid Row Bounds: `5` to `7` rows.
-- Camera Cutout Padding Bounds: `4 dp` to `16 dp` with `+2 dp` / `-2 dp` steps.
-- Empty grid slot clicks do **not** open website creation; adding websites is done via the Add tab.
 
 ### D. Local Release Build & GitHub Release Workflow (`github_release.ps1` / `release.sh`)
 - Local release builds are created locally on developer machine and published via GitHub CLI (`gh`).

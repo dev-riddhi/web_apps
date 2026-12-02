@@ -71,6 +71,15 @@ class AppSettingsStore(context: Context) {
         return clamped
     }
 
+    fun getShowRamCardOnHome(): Boolean {
+        return prefs.getBoolean(KEY_SHOW_RAM_CARD_ON_HOME, true)
+    }
+
+    fun setShowRamCardOnHome(enabled: Boolean): Boolean {
+        prefs.edit().putBoolean(KEY_SHOW_RAM_CARD_ON_HOME, enabled).apply()
+        return enabled
+    }
+
     fun hasRequestedInitialNotificationPermission(): Boolean {
         return prefs.getBoolean(KEY_REQUESTED_INITIAL_NOTIFICATION_PERMISSION, false)
     }
@@ -86,6 +95,7 @@ class AppSettingsStore(context: Context) {
         private const val KEY_GRID_COLUMNS = "grid_columns"
         private const val KEY_GRID_ROWS = "grid_rows"
         private const val KEY_SITE_ICON_SIZE_DP = "site_icon_size_dp"
+        private const val KEY_SHOW_RAM_CARD_ON_HOME = "show_ram_card_on_home"
         private const val KEY_REQUESTED_INITIAL_NOTIFICATION_PERMISSION =
             "requested_initial_notification_permission"
 

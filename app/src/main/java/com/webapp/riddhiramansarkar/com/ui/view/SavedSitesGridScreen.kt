@@ -4,11 +4,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -18,9 +20,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -48,7 +52,9 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.AppUpdateInfo
@@ -75,6 +81,7 @@ fun SavedSitesGridScreen(
     menuSiteId: String?,
     ramUsageMbFlow: StateFlow<Int>,
     runningTasks: List<WebTaskNode>,
+    showRamCardOnHome: Boolean,
     hasNotificationPermission: Boolean,
     cameraPaddingExtraDp: Int,
     themeMode: AppThemeMode,
@@ -86,6 +93,7 @@ fun SavedSitesGridScreen(
     onOpenInstallPermissionSettings: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onDownloadAndInstallUpdate: (AppUpdateInfo) -> Unit,
+    onToggleShowRamCardOnHome: (Boolean) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onIncreaseGridColumns: () -> Unit,
     onDecreaseGridColumns: () -> Unit,
@@ -222,20 +230,37 @@ fun SavedSitesGridScreen(
         ) {
             when (selectedTab) {
                 HomeNavigationTab.HOME -> {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 8.dp)
+                    ) {
+                        // Top Detailed RAM Usage Card
+                        if (showRamCardOnHome) {
+                            HomeTopRamCard(
+                                ramUsageMbFlow = ramUsageMbFlow,
+                                runningTasks = runningTasks,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                            )
+                        }
+
+                        // Spreading Grid Sectors Evenly across available space
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(safeColumns),
                             state = gridState,
                             contentPadding = PaddingValues(
                                 start = 16.dp,
                                 end = 16.dp,
-                                top = 16.dp,
-                                bottom = 24.dp
+                                top = 12.dp,
+                                bottom = 16.dp
                             ),
                             horizontalArrangement = Arrangement.spacedBy(if (safeColumns >= 4) 8.dp else 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(if (safeRows >= 7) 12.dp else 20.dp),
+                            verticalArrangement = Arrangement.SpaceEvenly,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .weight(1f)
                                 .pointerInput(Unit) {
                                     awaitEachGesture {
                                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -379,13 +404,6 @@ fun SavedSitesGridScreen(
                                 }
                             }
                         }
-
-                        HomeRamUsagePill(
-                            ramUsageMbFlow = ramUsageMbFlow,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 16.dp, bottom = 16.dp)
-                        )
                     }
                 }
                 HomeNavigationTab.TASKS -> {
@@ -414,6 +432,7 @@ fun SavedSitesGridScreen(
                         gridColumns = gridColumns,
                         gridRows = gridRows,
                         siteIconSizeDp = siteIconSizeDp,
+                        showRamCardOnHome = showRamCardOnHome,
                         themeMode = themeMode,
                         currentVersionName = currentVersionName,
                         updateCheckStatus = updateCheckStatus,
@@ -422,6 +441,7 @@ fun SavedSitesGridScreen(
                         onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
                         canRequestPackageInstalls = canRequestPackageInstalls,
                         onOpenInstallPermissionSettings = onOpenInstallPermissionSettings,
+                        onToggleShowRamCardOnHome = onToggleShowRamCardOnHome,
                         onThemeModeChange = onThemeModeChange,
                         onIncreaseGridColumns = onIncreaseGridColumns,
                         onDecreaseGridColumns = onDecreaseGridColumns,
@@ -441,23 +461,77 @@ fun SavedSitesGridScreen(
 }
 
 @Composable
-private fun HomeRamUsagePill(
+private fun HomeTopRamCard(
     ramUsageMbFlow: StateFlow<Int>,
+    runningTasks: List<WebTaskNode>,
     modifier: Modifier = Modifier
 ) {
-    val ramUsageMb by ramUsageMbFlow.collectAsState()
+    val totalRamMb by ramUsageMbFlow.collectAsState()
+    val baseAppRamMb = 35.dp.value.toInt()
+    val totalActiveTasks = runningTasks.size.coerceAtLeast(1)
+    val backgroundRamRemaining = (totalRamMb - baseAppRamMb).coerceAtLeast(12 * totalActiveTasks)
+    val perTaskRamMb = (backgroundRamRemaining / totalActiveTasks).coerceAtLeast(12)
+
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 2.dp,
+        tonalElevation = 3.dp,
         modifier = modifier
     ) {
-        Text(
-            text = "RAM $ramUsageMb MB",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RamChipIcon(
+                        tint = MaterialTheme.colorScheme.primary,
+                        size = 18.dp
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "App Total RAM",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "$totalRamMb MB",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            if (runningTasks.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    runningTasks.forEach { task ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "${task.siteName}: ~$perTaskRamMb MB",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

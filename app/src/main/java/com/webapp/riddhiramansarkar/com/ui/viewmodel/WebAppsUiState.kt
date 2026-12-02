@@ -26,6 +26,7 @@ data class WebAppsUiState(
     val gridColumns: Int = AppSettingsStore.DEFAULT_GRID_COLUMNS,
     val gridRows: Int = AppSettingsStore.DEFAULT_GRID_ROWS,
     val siteIconSizeDp: Int = AppSettingsStore.DEFAULT_SITE_ICON_SIZE_DP,
+    val showRamCardOnHome: Boolean = true,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val pageThemeColorArgb: Int? = null,
     val currentVersionName: String = "1.1",

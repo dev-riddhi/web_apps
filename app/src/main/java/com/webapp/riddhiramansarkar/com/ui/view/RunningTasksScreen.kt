@@ -77,15 +77,6 @@ fun RunningTasksScreen(
                         fontWeight = FontWeight.Bold
                     )
                 },
-                navigationIcon = {
-                    ChevronButton(
-                        isLeft = true,
-                        enabled = true,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        description = "Back to Home",
-                        onClick = onBackToHome
-                    )
-                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     titleContentColor = MaterialTheme.colorScheme.onSurface

@@ -59,6 +59,7 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
             gridColumns = appSettingsStore.getGridColumns(),
             gridRows = appSettingsStore.getGridRows(),
             siteIconSizeDp = appSettingsStore.getSiteIconSizeDp(),
+            showRamCardOnHome = appSettingsStore.getShowRamCardOnHome(),
             themeMode = initialThemeMode,
             currentVersionName = installedVersionName,
             currentVersionCode = installedVersionCode
@@ -252,6 +253,11 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
 
     fun onPageThemeColorChanged(argb: Int?) {
         _uiState.update { it.copy(pageThemeColorArgb = argb) }
+    }
+
+    fun setShowRamCardOnHome(enabled: Boolean) {
+        val next = appSettingsStore.setShowRamCardOnHome(enabled)
+        _uiState.update { it.copy(showRamCardOnHome = next) }
     }
 
     fun increaseCameraPadding() {

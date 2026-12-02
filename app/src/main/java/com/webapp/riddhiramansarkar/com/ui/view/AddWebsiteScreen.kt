@@ -1,5 +1,7 @@
 package com.webapp.riddhiramansarkar.com.ui.view
 
+import androidx.activity.compose.BackHandler
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +40,7 @@ fun AddWebsiteScreen(
     onSave: (name: String, url: String) -> Unit,
     onBackToHome: () -> Unit
 ) {
+    BackHandler(onBack = onBackToHome)
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
 
@@ -50,15 +53,6 @@ fun AddWebsiteScreen(
                         text = "Add Website",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    ChevronButton(
-                        isLeft = true,
-                        enabled = true,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        description = "Back to Home",
-                        onClick = onBackToHome
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
