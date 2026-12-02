@@ -12,7 +12,10 @@ import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,8 +45,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -274,6 +281,7 @@ fun FullscreenWebViewScreen(
 
         // Grouped Floating Action Cards
         WebViewFloatingControlsFab(
+            isDarkTheme = isDarkTheme,
             canGoBack = canGoBack,
             canGoForward = canGoForward,
             isRefreshing = isRefreshing,
@@ -316,6 +324,7 @@ fun FullscreenWebViewScreen(
 
 @Composable
 private fun WebViewFloatingControlsFab(
+    isDarkTheme: Boolean,
     canGoBack: Boolean,
     canGoForward: Boolean,
     isRefreshing: Boolean,
@@ -327,25 +336,48 @@ private fun WebViewFloatingControlsFab(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var isIdleTransparent by remember { mutableStateOf(false) }
     val totalAppRamMb by ramUsageMbFlow.collectAsState()
     val webViewRamMb = (totalAppRamMb - 32).coerceAtLeast(14)
+
+    val cardBgColor = if (isDarkTheme) Color.Black else Color.White
+    val cardContentColor = if (isDarkTheme) Color.White else Color.Black
+    val cardBorder = BorderStroke(
+        width = 1.dp,
+        color = if (isDarkTheme) Color.White.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.2f)
+    )
+
+    LaunchedEffect(expanded, isIdleTransparent) {
+        if (!expanded) {
+            delay(2000L)
+            isIdleTransparent = true
+        }
+    }
+
+    val fabAlpha by animateFloatAsState(
+        targetValue = if (expanded) 1f else if (isIdleTransparent) 0.22f else 0.85f,
+        animationSpec = tween(durationMillis = 400),
+        label = "fabAlpha"
+    )
 
     Box(
         contentAlignment = Alignment.BottomEnd,
         modifier = modifier
             .padding(16.dp)
+            .graphicsLayer { alpha = fabAlpha }
             .semantics { contentDescription = "WebView Controls Menu" }
     ) {
         if (expanded) {
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(bottom = 60.dp)
+                modifier = Modifier.padding(bottom = 68.dp)
             ) {
-                // Card 1: Current WebView Memory Usage
+                // Card 1: Current Active WebView Memory Usage
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                    color = cardBgColor,
+                    border = cardBorder,
                     tonalElevation = 4.dp,
                     shadowElevation = 6.dp
                 ) {
@@ -355,14 +387,14 @@ private fun WebViewFloatingControlsFab(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         RamChipIcon(
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = cardContentColor,
                             size = 18.dp
                         )
                         Text(
-                            text = "WebView RAM: ~$webViewRamMb MB",
+                            text = "$webViewRamMb MB",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = cardContentColor
                         )
                     }
                 }
@@ -370,7 +402,8 @@ private fun WebViewFloatingControlsFab(
                 // Card 2: Page Controls (Reload & Exit Home)
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                    color = cardBgColor,
+                    border = cardBorder,
                     tonalElevation = 4.dp,
                     shadowElevation = 6.dp
                 ) {
@@ -380,13 +413,13 @@ private fun WebViewFloatingControlsFab(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         ReloadIconButton(
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = cardContentColor,
                             isRefreshing = isRefreshing,
                             description = "Reload Page",
                             onClick = onReload
                         )
                         HomeIconButton(
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = cardContentColor,
                             description = "Exit to Home",
                             onClick = onExitHome
                         )
@@ -396,7 +429,8 @@ private fun WebViewFloatingControlsFab(
                 // Card 3: Navigation Controls (Back & Forward)
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                    color = cardBgColor,
+                    border = cardBorder,
                     tonalElevation = 4.dp,
                     shadowElevation = 6.dp
                 ) {
@@ -408,14 +442,14 @@ private fun WebViewFloatingControlsFab(
                         ChevronButton(
                             isLeft = true,
                             enabled = canGoBack,
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = cardContentColor,
                             description = "Go Back",
                             onClick = onBack
                         )
                         ChevronButton(
                             isLeft = false,
                             enabled = canGoForward,
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = cardContentColor,
                             description = "Go Forward",
                             onClick = onForward
                         )
@@ -424,22 +458,57 @@ private fun WebViewFloatingControlsFab(
             }
         }
 
-        FloatingActionButton(
-            onClick = { expanded = !expanded },
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            shape = CircleShape
+        Surface(
+            shape = CircleShape,
+            color = cardBgColor,
+            border = cardBorder,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .size(56.dp)
+                .pointerInput(Unit) {
+                    var lastTapTime = 0L
+                    var lastTapPosition = Offset.Zero
+                    val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis
+
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull() ?: continue
+
+                            if (change.changedToDown()) {
+                                val currentTime = System.currentTimeMillis()
+                                val currentPosition = change.position
+                                val timeDiff = currentTime - lastTapTime
+                                val dist = (currentPosition - lastTapPosition).getDistance()
+
+                                if (timeDiff in 40L..doubleTapTimeout && dist < 100f) {
+                                    // Double tap detected: consume event, wake up visibility and toggle expanded menu!
+                                    change.consume()
+                                    lastTapTime = 0L
+                                    isIdleTransparent = false
+                                    expanded = !expanded
+                                } else {
+                                    // Single tap: DO NOT consume change, allowing single clicks to pass through to the WebView underneath!
+                                    lastTapTime = currentTime
+                                    lastTapPosition = currentPosition
+                                }
+                            }
+                        }
+                    }
+                }
         ) {
-            if (expanded) {
-                CloseCrossIcon(
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    size = 20.dp
-                )
-            } else {
-                GearIcon(
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    size = 22.dp
-                )
+            Box(contentAlignment = Alignment.Center) {
+                if (expanded) {
+                    CloseCrossIcon(
+                        tint = cardContentColor,
+                        size = 20.dp
+                    )
+                } else {
+                    GearIcon(
+                        tint = cardContentColor,
+                        size = 22.dp
+                    )
+                }
             }
         }
     }

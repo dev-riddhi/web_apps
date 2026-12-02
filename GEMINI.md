@@ -75,7 +75,10 @@ WebApps/
 
 ### A. Fullscreen WebView Screen (`FullscreenWebViewScreen.kt`)
 - WebView is rendered **full edge-to-edge** without top camera cutout bars or top padding.
-- All WebView controls (Back, Forward, Reload, RAM usage, Exit Home) are contained inside a floating **WebViewFloatingControlsFab** positioned at the bottom-right corner.
+- All WebView controls (Back, Forward, Reload, RAM usage, Exit Home) are grouped into distinct, elevated Material 3 Cards inside a floating **WebViewFloatingControlsFab**.
+- **Transparency & Gestures**: Automatically fades to near-transparent (`alpha = 0.22f`) after 2 seconds idle. Single taps pass through to the underlying webpage; **double tap** expands/collapses the floating controls menu.
+- **Color Palette**: Strictly uses **White** or **Black** based on theme mode (`isDarkTheme`).
+- **Memory Display**: Shows **ONLY** the memory consumed by the current web page (`X MB`).
 
 ### B. Home Grid & RAM Card
 - Grid launcher sectors use `Arrangement.SpaceEvenly` to distribute grid tiles evenly across available visible height.
