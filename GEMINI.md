@@ -73,13 +73,17 @@ WebApps/
 
 ## 3. Core Technical Conventions & Rules
 
-### A. Home Grid & RAM Card
+### A. Fullscreen WebView Screen (`FullscreenWebViewScreen.kt`)
+- WebView is rendered **full edge-to-edge** without top camera cutout bars or top padding.
+- All WebView controls (Back, Forward, Reload, RAM usage, Exit Home) are contained inside a floating **WebViewFloatingControlsFab** positioned at the bottom-right corner.
+
+### B. Home Grid & RAM Card
 - Grid launcher sectors use `Arrangement.SpaceEvenly` to distribute grid tiles evenly across available visible height.
 - Website icons can be moved into **any** slot in the grid (empty or occupied).
 - **RAM Card on Home:** Positioned at the **TOP** of the home grid layout. Shows total app RAM and detailed memory usage chips for each active background website task.
 - **RAM Card Toggle:** Can be shown or hidden via a toggle switch in Settings.
 
-### B. Categorized App Settings Page (`AppSettingsScreen.kt`)
+### C. Categorized App Settings Page (`AppSettingsScreen.kt`)
 - Divided into Material 3 elevated section cards:
   1. **Appearance & Display** (App Theme, RAM Card visibility toggle, Camera Cutout Extra Padding)
   2. **Home Grid Layout** (Grid Columns, Grid Rows, Website Icon Size)
@@ -87,14 +91,14 @@ WebApps/
   4. **App Updates** (Installed Version, Check Updates, Update Banner)
   5. **Creator Signature** (Signature card)
 
-### C. Doubly Linked List Task Manager (`WebTaskLinkedList.kt` & `RunningTasksScreen.kt`)
+### D. Doubly Linked List Task Manager (`WebTaskLinkedList.kt` & `RunningTasksScreen.kt`)
 - Active running websites are managed via a custom **Doubly Linked List** (`WebTaskLinkedList.kt`) storing `WebTaskNode` instances in memory order.
 - **Tasks View (`RunningTasksScreen.kt`):**
   - Shows all running websites as horizontal cards slidable left and right.
   - **Swipe Gesture:** Swiping a card **UP** or **DOWN** removes the site from `WebTaskLinkedList` and destroys its WebView session.
   - **Close All Button:** A prominent **Close All Tabs** button with a cross icon at the bottom destroys all active sessions in one tap.
 
-### D. Local Release Build & GitHub Release Workflow (`github_release.ps1` / `release.sh`)
+### E. Local Release Build & GitHub Release Workflow (`github_release.ps1` / `release.sh`)
 - Local release builds are created locally on developer machine and published via GitHub CLI (`gh`).
 - **Workflow:**
   1. Run `.\github_release.ps1` (or `./release.sh`).
@@ -104,7 +108,7 @@ WebApps/
   5. Generates `update.json` containing `applicationId`, `versionCode`, `versionName`, `sha256`, `downloadUrl`, and `releaseNotes`.
   6. Uses `gh release create v$versionName` (or `gh release upload`) to publish the release with assets to `dev-riddhi/web_apps`.
 
-### E. In-App GitHub Update System (`AppUpdateManager.kt`)
+### F. In-App GitHub Update System (`AppUpdateManager.kt`)
 - Checks GitHub Releases public API (`https://api.github.com/repos/dev-riddhi/web_apps/releases/latest`).
 - Fetches and parses `update.json` from the latest release assets.
 - Compares remote `versionCode` with installed app `versionCode`.
@@ -112,18 +116,18 @@ WebApps/
 - **Security Rule:** Computes SHA-256 checksum of downloaded APK and verifies matching hash before triggering installation.
 - Triggers native Android Package Installer using `FileProvider` (`com.webapp.riddhiramansarkar.com.fileprovider`) and `Intent.ACTION_VIEW`. Handles `REQUEST_INSTALL_PACKAGES` permission on Android 8.0+.
 
-### F. JNI & Native Safety (`AdBlockEngine.kt`)
+### G. JNI & Native Safety (`AdBlockEngine.kt`)
 - `AdBlockEngine` loads `librust_adblock_jni.so`.
 - **Rule:** Never execute raw native methods without wrapping `System.loadLibrary` in exception handlers (`try-catch`).
 - **Rule:** Guard all native functions with `isNativeLoaded` to prevent `UnsatisfiedLinkError` or `ExceptionInInitializerError` on unsupported ABIs or stripped binaries.
 - **Rule:** Maintain `@Keep` annotation on `AdBlockEngine` and preserve native signatures in `proguard-rules.pro`.
 
-### G. ProGuard & R8 Optimization Rules (`app/build.gradle.kts`)
+### H. ProGuard & R8 Optimization Rules (`app/build.gradle.kts`)
 - Do **NOT** specify `optimization { packageScope = setOf("androidx.**", "kotlin.**") }` in `build.gradle.kts`. This breaks internal package-private visibility of Kotlin standard library classes in minified builds.
 - Always annotate classes used reflectively (such as `@JavascriptInterface` bridges like `JsBridge`) with `@androidx.annotation.Keep`.
 - Ensure `app/proguard-rules.pro` includes rules for `@Keep` classes, `@JavascriptInterface` methods, Room Database entities, FileProvider, and WebKit components.
 
-### H. WebView Pool & Background Playback (`BackgroundWebViewPool.kt`)
+### I. WebView Pool & Background Playback (`BackgroundWebViewPool.kt`)
 - `BackgroundWebViewPool` acquires and retains WebView instances per site ID to preserve page state when navigating.
 - Ensure `allowBackgroundPlayback` is synced when sites configure **"Keep running on app exit or locking phone"**.
 - Always call `destroy(siteId)` or `destroyAll()` when deleting sites or closing app processes.

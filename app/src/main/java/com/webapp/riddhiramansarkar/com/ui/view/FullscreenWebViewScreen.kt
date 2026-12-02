@@ -5,7 +5,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -13,36 +12,30 @@ import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,11 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,7 +60,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.webapp.riddhiramansarkar.com.adblock.WebPageThemeBridge
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
@@ -142,17 +135,6 @@ fun FullscreenWebViewScreen(
         mutableStateOf(BackgroundWebViewPool.isPageLoaded(site.id))
     }
     var isRefreshing by remember(site.id, site.url) { mutableStateOf(false) }
-
-    val targetBarColor = pageThemeColorArgb?.let { Color(it) } ?: fallbackBg
-    val animatedBarColor by animateColorAsState(
-        targetValue = targetBarColor,
-        label = "cameraBarColor"
-    )
-    val useLightIcons = WebPageThemeBridge.isDarkColor(animatedBarColor.toArgb())
-    val animatedContentColor by animateColorAsState(
-        targetValue = if (useLightIcons) Color.White else Color(0xFF141414),
-        label = "cameraBarContentColor"
-    )
 
     val session = remember(site.id, site.url, site.adBlockEnabled, site.javaScriptEnabled) {
         BackgroundWebViewPool.acquire(
@@ -269,63 +251,47 @@ fun FullscreenWebViewScreen(
         }
     }
 
-    val cutoutTop = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
-    val topBarHeight = maxOf(cutoutTop + cameraPaddingExtraDp.dp, (36 + cameraPaddingExtraDp).dp)
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(fallbackBg)
-            .windowInsetsPadding(
-                WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(
-                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
-                )
-            )
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            CameraCutoutTopBar(
-                height = topBarHeight,
-                backgroundColor = animatedBarColor,
-                contentColor = animatedContentColor,
-                canGoBack = canGoBack,
-                canGoForward = canGoForward,
-                isRefreshing = isRefreshing,
-                ramUsageMbFlow = ramUsageMbFlow,
-                onExitHome = onExitWebView,
-                onBack = { handleBackOrExit() },
-                onForward = {
-                    if (webView.canGoForward()) {
-                        webView.goForward()
-                        onNavigationStateChanged(webView.canGoBack(), webView.canGoForward())
-                    }
-                },
-                onReload = {
-                    isRefreshing = true
-                    webView.reload()
-                }
-            )
+        // Full Edge-to-Edge WebView without top camera padding
+        AndroidView(
+            factory = {
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView
+            },
+            modifier = Modifier.fillMaxSize()
+        )
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                AndroidView(
-                    factory = {
-                        (webView.parent as? ViewGroup)?.removeView(webView)
-                        webView
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = !isPageLoaded,
-                    exit = fadeOut()
-                ) {
-                    WebPageLoadingOverlay(site = site)
-                }
-            }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !isPageLoaded,
+            exit = fadeOut()
+        ) {
+            WebPageLoadingOverlay(site = site)
         }
+
+        // Floating Action Button with WebView controls
+        WebViewFloatingControlsFab(
+            canGoBack = canGoBack,
+            canGoForward = canGoForward,
+            isRefreshing = isRefreshing,
+            ramUsageMbFlow = ramUsageMbFlow,
+            onExitHome = onExitWebView,
+            onBack = { handleBackOrExit() },
+            onForward = {
+                if (webView.canGoForward()) {
+                    webView.goForward()
+                    onNavigationStateChanged(webView.canGoBack(), webView.canGoForward())
+                }
+            },
+            onReload = {
+                isRefreshing = true
+                webView.reload()
+            },
+            modifier = Modifier.align(Alignment.BottomEnd)
+        )
 
         val fullscreenOverlay = customFullscreenView
         if (fullscreenOverlay != null) {
@@ -344,6 +310,97 @@ fun FullscreenWebViewScreen(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+        }
+    }
+}
+
+@Composable
+private fun WebViewFloatingControlsFab(
+    canGoBack: Boolean,
+    canGoForward: Boolean,
+    isRefreshing: Boolean,
+    ramUsageMbFlow: StateFlow<Int>,
+    onExitHome: () -> Unit,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    onReload: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val ramUsageMb by ramUsageMbFlow.collectAsState()
+
+    Box(
+        contentAlignment = Alignment.BottomEnd,
+        modifier = modifier
+            .padding(16.dp)
+            .semantics { contentDescription = "WebView Controls Menu" }
+    ) {
+        if (expanded) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                tonalElevation = 6.dp,
+                shadowElevation = 8.dp,
+                modifier = Modifier.padding(bottom = 60.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    ChevronButton(
+                        isLeft = true,
+                        enabled = canGoBack,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        description = "Go Back",
+                        onClick = onBack
+                    )
+                    ChevronButton(
+                        isLeft = false,
+                        enabled = canGoForward,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        description = "Go Forward",
+                        onClick = onForward
+                    )
+                    ReloadIconButton(
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        isRefreshing = isRefreshing,
+                        description = "Reload Page",
+                        onClick = onReload
+                    )
+                    Text(
+                        text = "$ramUsageMb MB",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    HomeIconButton(
+                        tint = MaterialTheme.colorScheme.primary,
+                        description = "Exit to Home",
+                        onClick = onExitHome
+                    )
+                }
+            }
+        }
+
+        FloatingActionButton(
+            onClick = { expanded = !expanded },
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = CircleShape
+        ) {
+            if (expanded) {
+                CloseCrossIcon(
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    size = 20.dp
+                )
+            } else {
+                GearIcon(
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    size = 22.dp
+                )
+            }
         }
     }
 }
