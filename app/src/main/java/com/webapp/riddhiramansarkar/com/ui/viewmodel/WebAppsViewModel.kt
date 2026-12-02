@@ -2,6 +2,7 @@ package com.webapp.riddhiramansarkar.com.ui.viewmodel
 
 import android.app.Application
 import android.app.UiModeManager
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Debug
@@ -11,8 +12,12 @@ import com.webapp.riddhiramansarkar.com.AdBlockEngine
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
 import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
+import com.webapp.riddhiramansarkar.com.model.AppUpdateInfo
+import com.webapp.riddhiramansarkar.com.model.AppUpdateManager
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import com.webapp.riddhiramansarkar.com.model.SavedSiteRepository
+import com.webapp.riddhiramansarkar.com.model.UpdateCheckStatus
+import com.webapp.riddhiramansarkar.com.model.UpdateDownloadProgress
 import com.webapp.riddhiramansarkar.com.ui.view.BackgroundWebViewPool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,16 +31,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.net.URI
 
 class WebAppsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = SavedSiteRepository(application)
     private val appSettingsStore = AppSettingsStore(application)
+    private val updateManager = AppUpdateManager(application)
     private val gridMoveMutex = Mutex()
     private val initialThemeMode = appSettingsStore.getThemeMode()
     private val reusableMemInfo = Debug.MemoryInfo()
     private var ramPollingJob: Job? = null
+
+    private val appVersionInfo = getAppVersionInfo(application)
+    private val installedVersionName = appVersionInfo.first
+    private val installedVersionCode = appVersionInfo.second
 
     private val _ramUsageMb = MutableStateFlow(readAppRamUsageMb())
     val ramUsageMb: StateFlow<Int> = _ramUsageMb.asStateFlow()
@@ -46,7 +57,9 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
             gridColumns = appSettingsStore.getGridColumns(),
             gridRows = appSettingsStore.getGridRows(),
             siteIconSizeDp = appSettingsStore.getSiteIconSizeDp(),
-            themeMode = initialThemeMode
+            themeMode = initialThemeMode,
+            currentVersionName = installedVersionName,
+            currentVersionCode = installedVersionCode
         )
     )
     val uiState: StateFlow<WebAppsUiState> = _uiState.asStateFlow()
@@ -87,6 +100,7 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
+        checkForUpdates(silent = true)
     }
 
     fun setForegroundActive(isForeground: Boolean) {
@@ -105,6 +119,58 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
             ramPollingJob?.cancel()
             ramPollingJob = null
         }
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        _uiState.update { it.copy(updateCheckStatus = UpdateCheckStatus.Checking) }
+        viewModelScope.launch {
+            val result = updateManager.checkForUpdates(installedVersionCode)
+            result.onSuccess { updateInfo ->
+                if (updateInfo != null) {
+                    _uiState.update { it.copy(updateCheckStatus = UpdateCheckStatus.UpdateAvailable(updateInfo)) }
+                } else {
+                    _uiState.update { it.copy(updateCheckStatus = UpdateCheckStatus.UpToDate) }
+                }
+            }.onFailure { error ->
+                if (!silent) {
+                    _uiState.update {
+                        it.copy(updateCheckStatus = UpdateCheckStatus.Error(error.message ?: "Failed to check for updates"))
+                    }
+                } else {
+                    _uiState.update { it.copy(updateCheckStatus = UpdateCheckStatus.Idle) }
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate(updateInfo: AppUpdateInfo) {
+        _uiState.update {
+            it.copy(updateDownloadProgress = UpdateDownloadProgress.Downloading(0))
+        }
+        viewModelScope.launch {
+            val result = updateManager.downloadAndVerifyApk(updateInfo) { progress ->
+                _uiState.update { it.copy(updateDownloadProgress = progress) }
+            }
+            result.onSuccess { apkFile ->
+                if (updateManager.canRequestPackageInstalls()) {
+                    updateManager.promptInstallApk(apkFile)
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(updateDownloadProgress = UpdateDownloadProgress.Failed(error.message ?: "Download/Verification failed"))
+                }
+            }
+        }
+    }
+
+    fun canRequestPackageInstalls(): Boolean = updateManager.canRequestPackageInstalls()
+
+    fun openInstallPermissionSettings() {
+        updateManager.openInstallPermissionSettings()
+    }
+
+    fun promptInstallApk(apkFile: File) {
+        updateManager.promptInstallApk(apkFile)
     }
 
     fun openSite(site: SavedSiteEntity) {
@@ -378,5 +444,24 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
         val h1 = runCatching { URI(firstUrl).host?.removePrefix("www.")?.removePrefix("m.") }.getOrNull()
         val h2 = runCatching { URI(secondUrl).host?.removePrefix("www.")?.removePrefix("m.") }.getOrNull()
         return !h1.isNullOrBlank() && h1.equals(h2, ignoreCase = true)
+    }
+
+    private fun getAppVersionInfo(application: Application): Pair<String, Int> {
+        return runCatching {
+            val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                application.packageManager.getPackageInfo(application.packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                application.packageManager.getPackageInfo(application.packageName, 0)
+            }
+            val vName = packageInfo.versionName ?: "1.1"
+            val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                packageInfo.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                packageInfo.versionCode
+            }
+            Pair(vName, vCode)
+        }.getOrDefault(Pair("1.1", 2))
     }
 }

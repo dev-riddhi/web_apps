@@ -3,6 +3,8 @@ package com.webapp.riddhiramansarkar.com.ui.viewmodel
 import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
+import com.webapp.riddhiramansarkar.com.model.UpdateCheckStatus
+import com.webapp.riddhiramansarkar.com.model.UpdateDownloadProgress
 
 data class WebAppsUiState(
     val sites: List<SavedSiteEntity> = emptyList(),
@@ -22,5 +24,9 @@ data class WebAppsUiState(
     val gridRows: Int = AppSettingsStore.DEFAULT_GRID_ROWS,
     val siteIconSizeDp: Int = AppSettingsStore.DEFAULT_SITE_ICON_SIZE_DP,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val pageThemeColorArgb: Int? = null
+    val pageThemeColorArgb: Int? = null,
+    val currentVersionName: String = "1.1",
+    val currentVersionCode: Int = 2,
+    val updateCheckStatus: UpdateCheckStatus = UpdateCheckStatus.Idle,
+    val updateDownloadProgress: UpdateDownloadProgress = UpdateDownloadProgress.Idle
 )

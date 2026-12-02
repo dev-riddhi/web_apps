@@ -24,17 +24,21 @@ When adding, modifying, or refactoring features, strictly adhere to the existing
 WebApps/
 ├── GEMINI.md                                         # AI & Developer project rules (this file)
 ├── README.md                                         # Project description & user guide
+├── github_release.ps1                                # PowerShell local release & GitHub publish script
+├── release.sh                                        # Bash local release & GitHub publish script
+├── update.json                                       # Generated release metadata (SHA-256, version, asset URLs)
 ├── build.gradle.kts                                  # Root Gradle build script
 ├── settings.gradle.kts                               # Subproject settings
 ├── app/
 │   ├── build.gradle.kts                              # Module build script (plugins, dependencies, proguard, ndk)
-│   ├── proguard-rules.pro                            # Keep rules for R8 (JNI, Room, JS Bridges, WebKit)
+│   ├── proguard-rules.pro                            # Keep rules for R8 (JNI, Room, JS Bridges, WebKit, FileProvider)
 │   └── src/
 │       ├── main/
-│       │   ├── AndroidManifest.xml                   # Manifest (permissions, activity, media service)
+│       │   ├── AndroidManifest.xml                   # Manifest (permissions, activity, media service, FileProvider)
 │       │   ├── jniLibs/                              # Prebuilt native librust_adblock_jni.so (arm64-v8a, x86_64)
 │       │   │   ├── arm64-v8a/
 │       │   │   └── x86_64/
+│       │   ├── res/xml/file_paths.xml                # FileProvider cache path config for update APKs
 │       │   └── java/com/webapp/riddhiramansarkar/com/
 │       │       ├── AdBlockEngine.kt                  # JNI bridge to librust_adblock_jni.so (@Keep)
 │       │       ├── MainActivity.kt                   # Activity root, ServiceWorker blocker & theme sync
@@ -47,6 +51,8 @@ WebApps/
 │       │       │   └── WebMediaPlaybackService.kt    # Foreground service & media notification
 │       │       ├── model/                            # Data layer & persistence
 │       │       │   ├── AppSettingsStore.kt           # SharedPreferences (grid size, theme, camera padding)
+│       │       │   ├── AppUpdateInfo.kt              # Update status & metadata data models
+│       │       │   ├── AppUpdateManager.kt           # GitHub release checker, SHA-256 verifier & installer
 │       │       │   ├── SavedSiteDatabase.kt          # Room DB, Entity & Dao (saved_sites)
 │       │       │   ├── SavedSiteRepository.kt        # Grid slot placement, seeding & favicons
 │       │       │   └── SiteIconFetcher.kt            # Favicon/touch-icon downloader & PNG encoder
@@ -66,38 +72,54 @@ WebApps/
 
 ## 3. Core Technical Conventions & Rules
 
-### A. JNI & Native Safety (`AdBlockEngine.kt`)
+### A. Local Release Build & GitHub Release Workflow (`github_release.ps1` / `release.sh`)
+- Local release builds are created locally on developer machine and published via GitHub CLI (`gh`).
+- **Workflow:**
+  1. Run `.\github_release.ps1` (or `./release.sh`).
+  2. Parses `versionCode` and `versionName` from `app/build.gradle.kts`.
+  3. Builds signed release APK locally at `app/build/outputs/apk/release/app-release.apk`.
+  4. Automatically computes the SHA-256 checksum.
+  5. Generates `update.json` containing `applicationId`, `versionCode`, `versionName`, `sha256`, `downloadUrl`, and `releaseNotes`.
+  6. Uses `gh release create v$versionName` (or `gh release upload`) to publish the release with assets to `dev-riddhi/web_apps`.
+
+### B. In-App GitHub Update System (`AppUpdateManager.kt`)
+- Checks GitHub Releases public API (`https://api.github.com/repos/dev-riddhi/web_apps/releases/latest`).
+- Fetches and parses `update.json` from the latest release assets.
+- Compares remote `versionCode` with installed app `versionCode`.
+- Downloads update APK with streaming progress (`0% .. 100%`) to `context.cacheDir/updates/`.
+- **Security Rule:** Computes SHA-256 checksum of downloaded APK and verifies matching hash before triggering installation.
+- Triggers native Android Package Installer using `FileProvider` (`com.webapp.riddhiramansarkar.com.fileprovider`) and `Intent.ACTION_VIEW`. Handles `REQUEST_INSTALL_PACKAGES` permission on Android 8.0+.
+
+### C. JNI & Native Safety (`AdBlockEngine.kt`)
 - `AdBlockEngine` loads `librust_adblock_jni.so`.
 - **Rule:** Never execute raw native methods without wrapping `System.loadLibrary` in exception handlers (`try-catch`).
 - **Rule:** Guard all native functions with `isNativeLoaded` to prevent `UnsatisfiedLinkError` or `ExceptionInInitializerError` on unsupported ABIs or stripped binaries.
 - **Rule:** Maintain `@Keep` annotation on `AdBlockEngine` and preserve native signatures in `proguard-rules.pro`.
 
-### B. ProGuard & R8 Optimization Rules (`app/build.gradle.kts`)
+### D. ProGuard & R8 Optimization Rules (`app/build.gradle.kts`)
 - Do **NOT** specify `optimization { packageScope = setOf("androidx.**", "kotlin.**") }` in `build.gradle.kts`. This breaks internal package-private visibility of Kotlin standard library classes in minified builds.
 - Always annotate classes used reflectively (such as `@JavascriptInterface` bridges like `JsBridge`) with `@androidx.annotation.Keep`.
-- Ensure `app/proguard-rules.pro` includes rules for `@Keep` classes, `@JavascriptInterface` methods, Room Database entities, and WebKit components.
+- Ensure `app/proguard-rules.pro` includes rules for `@Keep` classes, `@JavascriptInterface` methods, Room Database entities, FileProvider, and WebKit components.
 
-### C. WebView Pool & Background Playback (`BackgroundWebViewPool.kt`)
+### E. WebView Pool & Background Playback (`BackgroundWebViewPool.kt`)
 - `BackgroundWebViewPool` acquires and retains WebView instances per site ID to preserve page state when navigating.
 - Ensure `allowBackgroundPlayback` is synced when sites configure **"Keep running in background"**.
 - Always call `destroy(siteId)` or `destroyAll()` when deleting sites or closing app processes.
 
-### D. Foreground Service & Notification Permissions (`WebMediaPlaybackService.kt`)
+### F. Foreground Service & Notification Permissions (`WebMediaPlaybackService.kt`)
 - `WebMediaPlaybackService` manages active media playback notifications using `MediaSessionCompat`.
 - **Rule:** Wrap calls to `ContextCompat.startForegroundService` and `startForeground` in `runCatching` blocks to prevent `ForegroundServiceStartNotAllowedException` on Android 12+ (API 31+) / Android 14+ (API 34+).
 - Respect `POST_NOTIFICATIONS` permission checks before promoting to foreground service.
 
-### E. Room Database & Persistence (`SavedSiteDatabase.kt`)
-- `SavedSiteEntity` stores saved sites with column migrations (`MIGRATION_1_2`, `MIGRATION_2_3`).
-- **Rule:** Include `.fallbackToDestructiveMigration(dropAllTables = true)` on Room Database initialization as a fallback to prevent schema crash exceptions during version updates.
-
-### F. Theme & System Insets Synchronization
-- App theme modes (`SYSTEM`, `LIGHT`, `DARK`) are saved in `AppSettingsStore` and applied via `UiModeManager` and Compose `WebAppsTheme`.
-- Insets for edge-to-edge camera cutouts are handled dynamically in `SystemBarsFullscreenEffect` and `CameraCutoutTopBar`.
-
 ---
 
 ## 4. Common Build & Testing Commands
+
+### Publish Local Build to GitHub Releases
+```powershell
+.\github_release.ps1
+```
+*(or `./release.sh` on Bash)*
 
 ### Build Debug APK
 ```bash

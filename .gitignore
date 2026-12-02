@@ -16,3 +16,4 @@ keystore.properties
 *.aab
 *.jks
 *.keystore
+repo-sha1/

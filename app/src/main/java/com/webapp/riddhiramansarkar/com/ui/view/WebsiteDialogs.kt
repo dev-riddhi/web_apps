@@ -14,6 +14,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -36,7 +37,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
+import com.webapp.riddhiramansarkar.com.model.AppUpdateInfo
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
+import com.webapp.riddhiramansarkar.com.model.UpdateCheckStatus
+import com.webapp.riddhiramansarkar.com.model.UpdateDownloadProgress
 
 @Composable
 fun WebsiteEditorDialog(
@@ -180,6 +184,14 @@ fun AppSettingsDialog(
     gridRows: Int,
     siteIconSizeDp: Int,
     themeMode: AppThemeMode,
+    currentVersionName: String,
+    currentVersionCode: Int,
+    updateCheckStatus: UpdateCheckStatus,
+    updateDownloadProgress: UpdateDownloadProgress,
+    onCheckForUpdates: () -> Unit,
+    onDownloadAndInstallUpdate: (AppUpdateInfo) -> Unit,
+    canRequestPackageInstalls: Boolean,
+    onOpenInstallPermissionSettings: () -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onIncreaseGridColumns: () -> Unit,
     onDecreaseGridColumns: () -> Unit,
@@ -275,6 +287,161 @@ fun AppSettingsDialog(
                 if (!hasNotificationPermission) {
                     Button(onClick = onRequestNotificationPermission) {
                         Text("Allow Notifications")
+                    }
+                }
+
+                HorizontalDivider()
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "App Updates",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column {
+                            Text(
+                                text = "Installed Version",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "v$currentVersionName ($currentVersionCode)",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onCheckForUpdates,
+                            enabled = updateCheckStatus !is UpdateCheckStatus.Checking
+                        ) {
+                            Text(if (updateCheckStatus is UpdateCheckStatus.Checking) "Checking..." else "Check Updates")
+                        }
+                    }
+
+                    when (updateCheckStatus) {
+                        is UpdateCheckStatus.UpToDate -> {
+                            Text(
+                                text = "App is up to date.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        is UpdateCheckStatus.Error -> {
+                            Text(
+                                text = updateCheckStatus.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        is UpdateCheckStatus.UpdateAvailable -> {
+                            val info = updateCheckStatus.info
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(12.dp)
+                                ) {
+                                    Text(
+                                        text = "New Version Available: v${info.versionName}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = info.releaseNotes,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (info.sha256.isNotBlank()) {
+                                        Text(
+                                            text = "SHA-256: ${info.sha256.take(16)}...",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        )
+                                    }
+
+                                    when (updateDownloadProgress) {
+                                        is UpdateDownloadProgress.Idle -> {
+                                            Button(
+                                                onClick = { onDownloadAndInstallUpdate(info) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text("Download & Install Update")
+                                            }
+                                        }
+                                        is UpdateDownloadProgress.Downloading -> {
+                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(
+                                                    text = "Downloading update... ${updateDownloadProgress.progressPercent}%",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                                LinearProgressIndicator(
+                                                    progress = { updateDownloadProgress.progressPercent / 100f },
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                        }
+                                        is UpdateDownloadProgress.VerifyingChecksum -> {
+                                            Text(
+                                                text = "Verifying SHA-256 Checksum...",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                        is UpdateDownloadProgress.ReadyToInstall -> {
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    text = "Checksum Verified ✓",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                                if (!canRequestPackageInstalls) {
+                                                    Button(
+                                                        onClick = onOpenInstallPermissionSettings,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Text("Allow Install Permission")
+                                                    }
+                                                } else {
+                                                    Button(
+                                                        onClick = { onDownloadAndInstallUpdate(info) },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Text("Install Package")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        is UpdateDownloadProgress.Failed -> {
+                                            Text(
+                                                text = "Error: ${updateDownloadProgress.reason}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                            Button(
+                                                onClick = { onDownloadAndInstallUpdate(info) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text("Retry Download")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        else -> {}
                     }
                 }
 

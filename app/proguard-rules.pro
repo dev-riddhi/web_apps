@@ -31,4 +31,7 @@
 -keep class androidx.webkit.WebSettingsCompat { *; }
 -keep class androidx.webkit.WebViewFeature { *; }
 
+# Preserve FileProvider
+-keep class androidx.core.content.FileProvider { *; }
+
 
