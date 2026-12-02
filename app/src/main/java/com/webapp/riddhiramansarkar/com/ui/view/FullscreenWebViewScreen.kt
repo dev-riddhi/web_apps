@@ -6,8 +6,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.os.Build
-import android.view.GestureDetector
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -20,7 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -254,7 +253,7 @@ fun FullscreenWebViewScreen(
             .background(fallbackBg)
             .windowInsetsPadding(WindowInsets.statusBars)
     ) {
-        // Full WebView sitting below status bar (time, battery, Wi-Fi)
+        // Full Edge-to-Edge WebView
         AndroidView(
             factory = {
                 (webView.parent as? ViewGroup)?.removeView(webView)
@@ -454,63 +453,32 @@ private fun WebViewFloatingControlsFab(
             color = cardBgColor,
             border = cardBorder,
             shadowElevation = 6.dp,
-            modifier = Modifier.size(56.dp)
-        ) {
-            if (expanded) {
-                // Single tap closes the floating menu when expanded!
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable {
-                            expanded = false
+            modifier = Modifier
+                .size(56.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
                             isIdleTransparent = false
+                            expanded = !expanded
+                        },
+                        onTap = {
+                            isIdleTransparent = false
+                            expanded = !expanded
                         }
-                ) {
+                    )
+                }
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (expanded) {
                     CloseCrossIcon(
                         tint = cardContentColor,
                         size = 20.dp
                     )
-                }
-            } else {
-                // When collapsed, double tap opens menu, single tap passes through to WebView underneath!
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AndroidView(
-                        factory = { ctx ->
-                            val frameLayout = FrameLayout(ctx)
-                            val gestureDetector = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-                                override fun onDown(e: MotionEvent): Boolean {
-                                    return false // Return false so single tap passes through to WebView!
-                                }
-
-                                override fun onSingleTapUp(e: MotionEvent): Boolean {
-                                    return false // Return false so single tap passes through to WebView!
-                                }
-
-                                override fun onDoubleTap(e: MotionEvent): Boolean {
-                                    isIdleTransparent = false
-                                    expanded = true
-                                    return true // Consume double tap to expand menu
-                                }
-                            })
-
-                            frameLayout.setOnTouchListener { _, event ->
-                                gestureDetector.onTouchEvent(event)
-                            }
-                            frameLayout
-                        },
-                        modifier = Modifier.fillMaxSize()
+                } else {
+                    GearIcon(
+                        tint = cardContentColor,
+                        size = 22.dp
                     )
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        GearIcon(
-                            tint = cardContentColor,
-                            size = 22.dp
-                        )
-                    }
                 }
             }
         }
