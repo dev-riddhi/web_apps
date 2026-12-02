@@ -31,7 +31,7 @@ import com.webapp.riddhiramansarkar.com.adblock.WebRequestBlocker
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
-import com.webapp.riddhiramansarkar.com.ui.view.AppSettingsDialog
+import com.webapp.riddhiramansarkar.com.ui.view.AppSettingsScreen
 import com.webapp.riddhiramansarkar.com.ui.view.BackgroundWebViewPool
 import com.webapp.riddhiramansarkar.com.ui.view.FullscreenWebViewScreen
 import com.webapp.riddhiramansarkar.com.ui.view.SavedSitesGridScreen
@@ -66,9 +66,8 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            val themeMode by remember(viewModel) {
-                viewModel.uiState.map { it.themeMode }.distinctUntilChanged()
-            }.collectAsState(initial = viewModel.uiState.value.themeMode)
+            val uiState by viewModel.uiState.collectAsState()
+            val themeMode = uiState.themeMode
             val systemDark = isSystemInDarkTheme()
             val resolvedDarkTheme = when (themeMode) {
                 AppThemeMode.SYSTEM -> systemDark
@@ -167,77 +166,8 @@ private fun WebAppsRoot(
 
     val activeSite = uiState.selectedSite
     if (activeSite == null) {
-        BackHandler(enabled = BackgroundWebViewPool.hasBackgroundSessions()) {
-            (context as? Activity)?.moveTaskToBack(true)
-        }
-
-        SavedSitesGridScreen(
-            sites = uiState.sites,
-            gridColumns = uiState.gridColumns,
-            gridRows = uiState.gridRows,
-            siteIconSizeDp = uiState.siteIconSizeDp,
-            draggingId = uiState.draggingId,
-            menuSiteId = uiState.menuSiteId,
-            ramUsageMbFlow = viewModel.ramUsageMb,
-            onDismissMenu = viewModel::dismissSiteMenu,
-            onOpenMenu = viewModel::openSiteMenu,
-            onStartDragging = viewModel::startDragging,
-            onFinishDragging = viewModel::finishDragging,
-            onAddClick = { viewModel.openAddDialog() },
-            onEmptySlotClick = { slotIndex -> viewModel.openAddDialog(targetSlot = slotIndex) },
-            onAppSettingsClick = viewModel::openAppSettings,
-            onSiteClick = { site ->
-                askedPermissionForCurrentPlayback = false
-                viewModel.openSite(site)
-            },
-            onEditSite = viewModel::openEditDialog,
-            onDeleteSite = viewModel::deleteSite,
-            onSiteSettings = viewModel::openSiteSettings,
-            onMoveOrSwapSlot = viewModel::moveOrSwapSite
-        )
-
-        if (uiState.showAddDialog) {
-            WebsiteEditorDialog(
-                title = "Add Website",
-                initialName = "",
-                initialUrl = "",
-                isSaving = uiState.isSavingSite,
-                onDismiss = viewModel::dismissAddDialog,
-                onSave = viewModel::saveNewSite
-            )
-        }
-
-        val editingSite = uiState.editingSite
-        if (editingSite != null) {
-            WebsiteEditorDialog(
-                title = "Edit Website",
-                initialName = editingSite.name,
-                initialUrl = editingSite.url,
-                isSaving = uiState.isSavingSite,
-                onDismiss = viewModel::dismissEditDialog,
-                onSave = { name, url -> viewModel.saveEditedSite(editingSite, name, url) }
-            )
-        }
-
-        val settingsSite = uiState.settingsSite
-        if (settingsSite != null) {
-            WebsiteSettingsDialog(
-                site = settingsSite,
-                onDismiss = viewModel::dismissSiteSettings,
-                onSave = { adBlock, js, keepInBackground ->
-                    if (keepInBackground &&
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        !WebMediaBridge.hasNotificationPermission(context)
-                    ) {
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    viewModel.saveSiteSettings(settingsSite.id, adBlock, js, keepInBackground)
-                }
-            )
-        }
-
         if (uiState.showAppSettingsDialog) {
-            AppSettingsDialog(
+            AppSettingsScreen(
                 hasNotificationPermission = hasNotificationPermission,
                 cameraPaddingExtraDp = uiState.cameraPaddingExtraDp,
                 gridColumns = uiState.gridColumns,
@@ -267,6 +197,75 @@ private fun WebAppsRoot(
                 },
                 onDismiss = viewModel::dismissAppSettings
             )
+        } else {
+            BackHandler(enabled = BackgroundWebViewPool.hasBackgroundSessions()) {
+                (context as? Activity)?.moveTaskToBack(true)
+            }
+
+            SavedSitesGridScreen(
+                sites = uiState.sites,
+                gridColumns = uiState.gridColumns,
+                gridRows = uiState.gridRows,
+                siteIconSizeDp = uiState.siteIconSizeDp,
+                draggingId = uiState.draggingId,
+                menuSiteId = uiState.menuSiteId,
+                ramUsageMbFlow = viewModel.ramUsageMb,
+                onDismissMenu = viewModel::dismissSiteMenu,
+                onOpenMenu = viewModel::openSiteMenu,
+                onStartDragging = viewModel::startDragging,
+                onFinishDragging = viewModel::finishDragging,
+                onAddClick = { viewModel.openAddDialog() },
+                onEmptySlotClick = { },
+                onAppSettingsClick = viewModel::openAppSettings,
+                onSiteClick = { site ->
+                    askedPermissionForCurrentPlayback = false
+                    viewModel.openSite(site)
+                },
+                onEditSite = viewModel::openEditDialog,
+                onDeleteSite = viewModel::deleteSite,
+                onSiteSettings = viewModel::openSiteSettings,
+                onMoveOrSwapSlot = viewModel::moveOrSwapSite
+            )
+
+            if (uiState.showAddDialog) {
+                WebsiteEditorDialog(
+                    title = "Add Website",
+                    initialName = "",
+                    initialUrl = "",
+                    isSaving = uiState.isSavingSite,
+                    onDismiss = viewModel::dismissAddDialog,
+                    onSave = viewModel::saveNewSite
+                )
+            }
+
+            val editingSite = uiState.editingSite
+            if (editingSite != null) {
+                WebsiteEditorDialog(
+                    title = "Edit Website",
+                    initialName = editingSite.name,
+                    initialUrl = editingSite.url,
+                    isSaving = uiState.isSavingSite,
+                    onDismiss = viewModel::dismissEditDialog,
+                    onSave = { name, url -> viewModel.saveEditedSite(editingSite, name, url) }
+                )
+            }
+
+            val settingsSite = uiState.settingsSite
+            if (settingsSite != null) {
+                WebsiteSettingsDialog(
+                    site = settingsSite,
+                    onDismiss = viewModel::dismissSiteSettings,
+                    onSave = { adBlock, js, keepInBackground ->
+                        if (keepInBackground &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !WebMediaBridge.hasNotificationPermission(context)
+                        ) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        viewModel.saveSiteSettings(settingsSite.id, adBlock, js, keepInBackground)
+                    }
+                )
+            }
         }
     } else {
         FullscreenWebViewScreen(

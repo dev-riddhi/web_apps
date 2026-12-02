@@ -90,17 +90,17 @@ class AppSettingsStore(context: Context) {
             "requested_initial_notification_permission"
 
         const val DEFAULT_CAMERA_PADDING_EXTRA_DP = 14
-        const val MIN_CAMERA_PADDING_EXTRA_DP = 0
-        const val MAX_CAMERA_PADDING_EXTRA_DP = 40
-        const val CAMERA_PADDING_STEP_DP = 4
+        const val MIN_CAMERA_PADDING_EXTRA_DP = 4
+        const val MAX_CAMERA_PADDING_EXTRA_DP = 16
+        const val CAMERA_PADDING_STEP_DP = 2
 
         const val DEFAULT_GRID_COLUMNS = 3
-        const val MIN_GRID_COLUMNS = 2
+        const val MIN_GRID_COLUMNS = 3
         const val MAX_GRID_COLUMNS = 5
 
         const val DEFAULT_GRID_ROWS = 5
-        const val MIN_GRID_ROWS = 3
-        const val MAX_GRID_ROWS = 8
+        const val MIN_GRID_ROWS = 5
+        const val MAX_GRID_ROWS = 5
 
         const val DEFAULT_SITE_ICON_SIZE_DP = 66
         const val MIN_SITE_ICON_SIZE_DP = 42
