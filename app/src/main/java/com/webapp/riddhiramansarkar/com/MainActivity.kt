@@ -245,7 +245,6 @@ private fun WebAppsRoot(
                 siteIconSizeDp = uiState.siteIconSizeDp,
                 themeMode = uiState.themeMode,
                 currentVersionName = uiState.currentVersionName,
-                currentVersionCode = uiState.currentVersionCode,
                 updateCheckStatus = uiState.updateCheckStatus,
                 updateDownloadProgress = uiState.updateDownloadProgress,
                 onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },

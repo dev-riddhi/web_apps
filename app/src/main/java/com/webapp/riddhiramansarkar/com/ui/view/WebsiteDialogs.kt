@@ -185,7 +185,6 @@ fun AppSettingsDialog(
     siteIconSizeDp: Int,
     themeMode: AppThemeMode,
     currentVersionName: String,
-    currentVersionCode: Int,
     updateCheckStatus: UpdateCheckStatus,
     updateDownloadProgress: UpdateDownloadProgress,
     onCheckForUpdates: () -> Unit,
@@ -310,7 +309,7 @@ fun AppSettingsDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "v$currentVersionName ($currentVersionCode)",
+                                text = "v$currentVersionName",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium
                             )
