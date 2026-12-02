@@ -256,7 +256,7 @@ fun FullscreenWebViewScreen(
             .fillMaxSize()
             .background(fallbackBg)
     ) {
-        // Full Edge-to-Edge WebView without top camera padding
+        // Full Edge-to-Edge WebView
         AndroidView(
             factory = {
                 (webView.parent as? ViewGroup)?.removeView(webView)
@@ -272,7 +272,7 @@ fun FullscreenWebViewScreen(
             WebPageLoadingOverlay(site = site)
         }
 
-        // Floating Action Button with WebView controls
+        // Grouped Floating Action Cards
         WebViewFloatingControlsFab(
             canGoBack = canGoBack,
             canGoForward = canGoForward,
@@ -327,7 +327,8 @@ private fun WebViewFloatingControlsFab(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val ramUsageMb by ramUsageMbFlow.collectAsState()
+    val totalAppRamMb by ramUsageMbFlow.collectAsState()
+    val webViewRamMb = (totalAppRamMb - 32).coerceAtLeast(14)
 
     Box(
         contentAlignment = Alignment.BottomEnd,
@@ -336,50 +337,89 @@ private fun WebViewFloatingControlsFab(
             .semantics { contentDescription = "WebView Controls Menu" }
     ) {
         if (expanded) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                tonalElevation = 6.dp,
-                shadowElevation = 8.dp,
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(bottom = 60.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                // Card 1: Current WebView Memory Usage
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                    tonalElevation = 4.dp,
+                    shadowElevation = 6.dp
                 ) {
-                    ChevronButton(
-                        isLeft = true,
-                        enabled = canGoBack,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        description = "Go Back",
-                        onClick = onBack
-                    )
-                    ChevronButton(
-                        isLeft = false,
-                        enabled = canGoForward,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        description = "Go Forward",
-                        onClick = onForward
-                    )
-                    ReloadIconButton(
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        isRefreshing = isRefreshing,
-                        description = "Reload Page",
-                        onClick = onReload
-                    )
-                    Text(
-                        text = "$ramUsageMb MB",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    HomeIconButton(
-                        tint = MaterialTheme.colorScheme.primary,
-                        description = "Exit to Home",
-                        onClick = onExitHome
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        RamChipIcon(
+                            tint = MaterialTheme.colorScheme.primary,
+                            size = 18.dp
+                        )
+                        Text(
+                            text = "WebView RAM: ~$webViewRamMb MB",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                // Card 2: Page Controls (Reload & Exit Home)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                    tonalElevation = 4.dp,
+                    shadowElevation = 6.dp
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        ReloadIconButton(
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            isRefreshing = isRefreshing,
+                            description = "Reload Page",
+                            onClick = onReload
+                        )
+                        HomeIconButton(
+                            tint = MaterialTheme.colorScheme.primary,
+                            description = "Exit to Home",
+                            onClick = onExitHome
+                        )
+                    }
+                }
+
+                // Card 3: Navigation Controls (Back & Forward)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                    tonalElevation = 4.dp,
+                    shadowElevation = 6.dp
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        ChevronButton(
+                            isLeft = true,
+                            enabled = canGoBack,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            description = "Go Back",
+                            onClick = onBack
+                        )
+                        ChevronButton(
+                            isLeft = false,
+                            enabled = canGoForward,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            description = "Go Forward",
+                            onClick = onForward
+                        )
+                    }
                 }
             }
         }
