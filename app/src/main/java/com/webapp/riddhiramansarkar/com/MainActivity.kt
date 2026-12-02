@@ -32,10 +32,8 @@ import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
 import com.webapp.riddhiramansarkar.com.ui.theme.WebAppsTheme
-import com.webapp.riddhiramansarkar.com.ui.view.AppSettingsScreen
 import com.webapp.riddhiramansarkar.com.ui.view.BackgroundWebViewPool
 import com.webapp.riddhiramansarkar.com.ui.view.FullscreenWebViewScreen
-import com.webapp.riddhiramansarkar.com.ui.view.RunningTasksOverlay
 import com.webapp.riddhiramansarkar.com.ui.view.SavedSitesGridScreen
 import com.webapp.riddhiramansarkar.com.ui.view.SystemBarsFullscreenEffect
 import com.webapp.riddhiramansarkar.com.ui.view.WebsiteEditorDialog
@@ -166,118 +164,90 @@ private fun WebAppsRoot(
 
     val activeSite = uiState.selectedSite
     if (activeSite == null) {
-        if (uiState.showAppSettingsDialog) {
-            AppSettingsScreen(
-                hasNotificationPermission = hasNotificationPermission,
-                cameraPaddingExtraDp = uiState.cameraPaddingExtraDp,
-                gridColumns = uiState.gridColumns,
-                gridRows = uiState.gridRows,
-                siteIconSizeDp = uiState.siteIconSizeDp,
-                themeMode = uiState.themeMode,
-                currentVersionName = uiState.currentVersionName,
-                updateCheckStatus = uiState.updateCheckStatus,
-                updateDownloadProgress = uiState.updateDownloadProgress,
-                onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },
-                onDownloadAndInstallUpdate = { info -> viewModel.downloadAndInstallUpdate(info) },
-                canRequestPackageInstalls = viewModel.canRequestPackageInstalls(),
-                onOpenInstallPermissionSettings = viewModel::openInstallPermissionSettings,
-                onThemeModeChange = viewModel::setThemeMode,
-                onIncreaseGridColumns = viewModel::increaseGridColumns,
-                onDecreaseGridColumns = viewModel::decreaseGridColumns,
-                onIncreaseGridRows = viewModel::increaseGridRows,
-                onDecreaseGridRows = viewModel::decreaseGridRows,
-                onIncreaseSiteIconSize = viewModel::increaseSiteIconSize,
-                onDecreaseSiteIconSize = viewModel::decreaseSiteIconSize,
-                onIncreaseCameraPadding = viewModel::increaseCameraPadding,
-                onDecreaseCameraPadding = viewModel::decreaseCameraPadding,
-                onRequestNotificationPermission = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        BackHandler(enabled = BackgroundWebViewPool.hasBackgroundSessions()) {
+            (context as? Activity)?.moveTaskToBack(true)
+        }
+
+        SavedSitesGridScreen(
+            sites = uiState.sites,
+            gridColumns = uiState.gridColumns,
+            gridRows = uiState.gridRows,
+            siteIconSizeDp = uiState.siteIconSizeDp,
+            draggingId = uiState.draggingId,
+            menuSiteId = uiState.menuSiteId,
+            ramUsageMbFlow = viewModel.ramUsageMb,
+            runningTasks = uiState.runningTasks,
+            hasNotificationPermission = hasNotificationPermission,
+            cameraPaddingExtraDp = uiState.cameraPaddingExtraDp,
+            themeMode = uiState.themeMode,
+            currentVersionName = uiState.currentVersionName,
+            updateCheckStatus = uiState.updateCheckStatus,
+            updateDownloadProgress = uiState.updateDownloadProgress,
+            isSavingSite = uiState.isSavingSite,
+            canRequestPackageInstalls = viewModel.canRequestPackageInstalls(),
+            onOpenInstallPermissionSettings = viewModel::openInstallPermissionSettings,
+            onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },
+            onDownloadAndInstallUpdate = { info -> viewModel.downloadAndInstallUpdate(info) },
+            onThemeModeChange = viewModel::setThemeMode,
+            onIncreaseGridColumns = viewModel::increaseGridColumns,
+            onDecreaseGridColumns = viewModel::decreaseGridColumns,
+            onIncreaseGridRows = viewModel::increaseGridRows,
+            onDecreaseGridRows = viewModel::decreaseGridRows,
+            onIncreaseSiteIconSize = viewModel::increaseSiteIconSize,
+            onDecreaseSiteIconSize = viewModel::decreaseSiteIconSize,
+            onIncreaseCameraPadding = viewModel::increaseCameraPadding,
+            onDecreaseCameraPadding = viewModel::decreaseCameraPadding,
+            onRequestNotificationPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
+            onOpenTask = viewModel::openTaskFromOverlay,
+            onCloseTask = viewModel::closeRunningTask,
+            onCloseAllTasks = viewModel::closeAllRunningTasks,
+            onSaveNewSite = viewModel::saveNewSite,
+            onDismissMenu = viewModel::dismissSiteMenu,
+            onOpenMenu = viewModel::openSiteMenu,
+            onStartDragging = viewModel::startDragging,
+            onFinishDragging = viewModel::finishDragging,
+            onEmptySlotClick = { },
+            onSiteClick = { site ->
+                askedPermissionForCurrentPlayback = false
+                viewModel.openSite(site)
+            },
+            onEditSite = viewModel::openEditDialog,
+            onDeleteSite = viewModel::deleteSite,
+            onSiteSettings = viewModel::openSiteSettings,
+            onMoveOrSwapSlot = viewModel::moveOrSwapSite
+        )
+
+        val editingSite = uiState.editingSite
+        if (editingSite != null) {
+            WebsiteEditorDialog(
+                title = "Edit Website",
+                initialName = editingSite.name,
+                initialUrl = editingSite.url,
+                isSaving = uiState.isSavingSite,
+                onDismiss = viewModel::dismissEditDialog,
+                onSave = { name, url -> viewModel.saveEditedSite(editingSite, name, url) }
+            )
+        }
+
+        val settingsSite = uiState.settingsSite
+        if (settingsSite != null) {
+            WebsiteSettingsDialog(
+                site = settingsSite,
+                onDismiss = viewModel::dismissSiteSettings,
+                onSave = { adBlock, js, keepInBackground ->
+                    if (keepInBackground &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !WebMediaBridge.hasNotificationPermission(context)
+                    ) {
                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
-                },
-                onDismiss = viewModel::dismissAppSettings
+                    viewModel.saveSiteSettings(settingsSite.id, adBlock, js, keepInBackground)
+                }
             )
-        } else {
-            BackHandler(enabled = BackgroundWebViewPool.hasBackgroundSessions()) {
-                (context as? Activity)?.moveTaskToBack(true)
-            }
-
-            SavedSitesGridScreen(
-                sites = uiState.sites,
-                gridColumns = uiState.gridColumns,
-                gridRows = uiState.gridRows,
-                siteIconSizeDp = uiState.siteIconSizeDp,
-                draggingId = uiState.draggingId,
-                menuSiteId = uiState.menuSiteId,
-                ramUsageMbFlow = viewModel.ramUsageMb,
-                runningTasksCount = uiState.runningTasks.size,
-                onTasksClick = viewModel::openRunningTasksOverlay,
-                onDismissMenu = viewModel::dismissSiteMenu,
-                onOpenMenu = viewModel::openSiteMenu,
-                onStartDragging = viewModel::startDragging,
-                onFinishDragging = viewModel::finishDragging,
-                onAddClick = { viewModel.openAddDialog() },
-                onEmptySlotClick = { },
-                onAppSettingsClick = viewModel::openAppSettings,
-                onSiteClick = { site ->
-                    askedPermissionForCurrentPlayback = false
-                    viewModel.openSite(site)
-                },
-                onEditSite = viewModel::openEditDialog,
-                onDeleteSite = viewModel::deleteSite,
-                onSiteSettings = viewModel::openSiteSettings,
-                onMoveOrSwapSlot = viewModel::moveOrSwapSite
-            )
-
-            if (uiState.showRunningTasksOverlay) {
-                RunningTasksOverlay(
-                    tasks = uiState.runningTasks,
-                    onOpenTask = viewModel::openTaskFromOverlay,
-                    onCloseTask = viewModel::closeRunningTask,
-                    onCloseAllTasks = viewModel::closeAllRunningTasks,
-                    onDismiss = viewModel::dismissRunningTasksOverlay
-                )
-            }
-
-            if (uiState.showAddDialog) {
-                WebsiteEditorDialog(
-                    title = "Add Website",
-                    initialName = "",
-                    initialUrl = "",
-                    isSaving = uiState.isSavingSite,
-                    onDismiss = viewModel::dismissAddDialog,
-                    onSave = viewModel::saveNewSite
-                )
-            }
-
-            val editingSite = uiState.editingSite
-            if (editingSite != null) {
-                WebsiteEditorDialog(
-                    title = "Edit Website",
-                    initialName = editingSite.name,
-                    initialUrl = editingSite.url,
-                    isSaving = uiState.isSavingSite,
-                    onDismiss = viewModel::dismissEditDialog,
-                    onSave = { name, url -> viewModel.saveEditedSite(editingSite, name, url) }
-                )
-            }
-
-            val settingsSite = uiState.settingsSite
-            if (settingsSite != null) {
-                WebsiteSettingsDialog(
-                    site = settingsSite,
-                    onDismiss = viewModel::dismissSiteSettings,
-                    onSave = { adBlock, js, keepInBackground ->
-                        if (keepInBackground &&
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                            !WebMediaBridge.hasNotificationPermission(context)
-                        ) {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                        viewModel.saveSiteSettings(settingsSite.id, adBlock, js, keepInBackground)
-                    }
-                )
-            }
         }
     } else {
         FullscreenWebViewScreen(

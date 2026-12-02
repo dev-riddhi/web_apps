@@ -50,12 +50,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.webapp.riddhiramansarkar.com.model.AppThemeMode
+import com.webapp.riddhiramansarkar.com.model.AppUpdateInfo
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
+import com.webapp.riddhiramansarkar.com.model.UpdateCheckStatus
+import com.webapp.riddhiramansarkar.com.model.UpdateDownloadProgress
+import com.webapp.riddhiramansarkar.com.model.WebTaskNode
 import kotlinx.coroutines.flow.StateFlow
 
 enum class HomeNavigationTab {
     HOME,
     TASKS,
+    ADD,
     SETTINGS
 }
 
@@ -68,15 +74,37 @@ fun SavedSitesGridScreen(
     draggingId: String?,
     menuSiteId: String?,
     ramUsageMbFlow: StateFlow<Int>,
-    runningTasksCount: Int = 0,
-    onTasksClick: () -> Unit = {},
+    runningTasks: List<WebTaskNode>,
+    hasNotificationPermission: Boolean,
+    cameraPaddingExtraDp: Int,
+    themeMode: AppThemeMode,
+    currentVersionName: String,
+    updateCheckStatus: UpdateCheckStatus,
+    updateDownloadProgress: UpdateDownloadProgress,
+    isSavingSite: Boolean,
+    canRequestPackageInstalls: Boolean,
+    onOpenInstallPermissionSettings: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onDownloadAndInstallUpdate: (AppUpdateInfo) -> Unit,
+    onThemeModeChange: (AppThemeMode) -> Unit,
+    onIncreaseGridColumns: () -> Unit,
+    onDecreaseGridColumns: () -> Unit,
+    onIncreaseGridRows: () -> Unit,
+    onDecreaseGridRows: () -> Unit,
+    onIncreaseSiteIconSize: () -> Unit,
+    onDecreaseSiteIconSize: () -> Unit,
+    onIncreaseCameraPadding: () -> Unit,
+    onDecreaseCameraPadding: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onOpenTask: (siteId: String) -> Unit,
+    onCloseTask: (siteId: String) -> Unit,
+    onCloseAllTasks: () -> Unit,
+    onSaveNewSite: (name: String, url: String) -> Unit,
     onDismissMenu: () -> Unit,
     onOpenMenu: (String) -> Unit,
     onStartDragging: (String) -> Unit,
     onFinishDragging: () -> Unit,
-    onAddClick: () -> Unit,
     onEmptySlotClick: (Int) -> Unit,
-    onAppSettingsClick: () -> Unit,
     onSiteClick: (SavedSiteEntity) -> Unit,
     onEditSite: (SavedSiteEntity) -> Unit,
     onDeleteSite: (SavedSiteEntity) -> Unit,
@@ -131,15 +159,12 @@ fun SavedSitesGridScreen(
 
                 NavigationBarItem(
                     selected = selectedTab == HomeNavigationTab.TASKS,
-                    onClick = {
-                        selectedTab = HomeNavigationTab.TASKS
-                        onTasksClick()
-                    },
+                    onClick = { selectedTab = HomeNavigationTab.TASKS },
                     icon = {
                         BadgedBox(
                             badge = {
-                                if (runningTasksCount > 0) {
-                                    Badge { Text("$runningTasksCount") }
+                                if (runningTasks.isNotEmpty()) {
+                                    Badge { Text("${runningTasks.size}") }
                                 }
                             }
                         ) {
@@ -157,11 +182,15 @@ fun SavedSitesGridScreen(
                 )
 
                 NavigationBarItem(
-                    selected = false,
-                    onClick = onAddClick,
+                    selected = selectedTab == HomeNavigationTab.ADD,
+                    onClick = { selectedTab = HomeNavigationTab.ADD },
                     icon = {
                         PlusIcon(
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = if (selectedTab == HomeNavigationTab.ADD) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             size = 22.dp
                         )
                     },
@@ -170,10 +199,7 @@ fun SavedSitesGridScreen(
 
                 NavigationBarItem(
                     selected = selectedTab == HomeNavigationTab.SETTINGS,
-                    onClick = {
-                        selectedTab = HomeNavigationTab.SETTINGS
-                        onAppSettingsClick()
-                    },
+                    onClick = { selectedTab = HomeNavigationTab.SETTINGS },
                     icon = {
                         GearIcon(
                             tint = if (selectedTab == HomeNavigationTab.SETTINGS) {
@@ -194,169 +220,222 @@ fun SavedSitesGridScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(safeColumns),
-                state = gridState,
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 16.dp,
-                    bottom = 24.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(if (safeColumns >= 4) 8.dp else 12.dp),
-                verticalArrangement = Arrangement.spacedBy(if (safeRows >= 7) 12.dp else 20.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val hitItem = gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                                down.position.x >= item.offset.x &&
-                                    down.position.x <= item.offset.x + item.size.width &&
-                                    down.position.y >= item.offset.y &&
-                                    down.position.y <= item.offset.y + item.size.height
-                            } ?: return@awaitEachGesture
-                            val hitSite = currentSitesBySlot[hitItem.index]
-                                ?: return@awaitEachGesture
+            when (selectedTab) {
+                HomeNavigationTab.HOME -> {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(safeColumns),
+                            state = gridState,
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 16.dp,
+                                bottom = 24.dp
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(if (safeColumns >= 4) 8.dp else 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (safeRows >= 7) 12.dp else 20.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val hitItem = gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                            down.position.x >= item.offset.x &&
+                                                down.position.x <= item.offset.x + item.size.width &&
+                                                down.position.y >= item.offset.y &&
+                                                down.position.y <= item.offset.y + item.size.height
+                                        } ?: return@awaitEachGesture
+                                        val hitSite = currentSitesBySlot[hitItem.index]
+                                            ?: return@awaitEachGesture
 
-                            val touchSlop = viewConfiguration.touchSlop
-                            var totalSlop = Offset.Zero
-                            var longPressTriggered = false
+                                        val touchSlop = viewConfiguration.touchSlop
+                                        var totalSlop = Offset.Zero
+                                        var longPressTriggered = false
 
-                            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id }
-                                        ?: break
-                                    if (!change.pressed) {
-                                        return@withTimeoutOrNull false
-                                    }
-                                    totalSlop += change.positionChange()
-                                    if (totalSlop.getDistance() > touchSlop) {
-                                        return@withTimeoutOrNull false
-                                    }
-                                }
-                                false
-                            } ?: run {
-                                longPressTriggered = true
-                            }
-
-                            if (!longPressTriggered) return@awaitEachGesture
-
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onOpenMenu(hitSite.id)
-
-                            var dragStarted = false
-                            var dragSlop = Offset.Zero
-
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                val delta = change.positionChange()
-                                if (!dragStarted) {
-                                    dragSlop += delta
-                                    if (dragSlop.getDistance() > touchSlop) {
-                                        dragStarted = true
-                                        onStartDragging(hitSite.id)
-                                        dragDelta = dragSlop
-                                        change.consume()
-                                    }
-                                } else {
-                                    change.consume()
-                                    dragDelta += delta
-
-                                    val currentSlot = currentSites.firstOrNull { it.id == hitSite.id }
-                                        ?.position
-                                        ?: continue
-                                    val currentItem = gridState.layoutInfo.visibleItemsInfo
-                                        .firstOrNull { it.index == currentSlot }
-                                        ?: continue
-
-                                    val centerX =
-                                        currentItem.offset.x + currentItem.size.width / 2f + dragDelta.x
-                                    val centerY =
-                                        currentItem.offset.y + currentItem.size.height / 2f + dragDelta.y
-
-                                    val targetItem =
-                                        gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                                            item.index != currentSlot &&
-                                                centerX >= item.offset.x &&
-                                                centerX <= item.offset.x + item.size.width &&
-                                                centerY >= item.offset.y &&
-                                                centerY <= item.offset.y + item.size.height
+                                        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                    ?: break
+                                                if (!change.pressed) {
+                                                    return@withTimeoutOrNull false
+                                                }
+                                                totalSlop += change.positionChange()
+                                                if (totalSlop.getDistance() > touchSlop) {
+                                                    return@withTimeoutOrNull false
+                                                }
+                                            }
+                                            false
+                                        } ?: run {
+                                            longPressTriggered = true
                                         }
 
-                                    if (targetItem != null) {
-                                        dragDelta += Offset(
-                                            x = (currentItem.offset.x - targetItem.offset.x).toFloat(),
-                                            y = (currentItem.offset.y - targetItem.offset.y).toFloat()
-                                        )
-                                        onMoveOrSwapSlot(currentSlot, targetItem.index)
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                }
-                            }
+                                        if (!longPressTriggered) return@awaitEachGesture
 
-                            if (dragStarted) {
-                                onFinishDragging()
-                                dragDelta = Offset.Zero
-                            }
-                        }
-                    }
-            ) {
-                items(
-                    count = totalGridSlots,
-                    key = { slotIndex -> "grid_slot_$slotIndex" }
-                ) { slotIndex ->
-                    val site = sitesBySlot[slotIndex]
-                    val isDraggingTile = site != null && site.id == draggingId
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .zIndex(if (isDraggingTile) 10f else 0f)
-                    ) {
-                        if (site != null) {
-                            val isMenuOpen = site.id == menuSiteId
-                            SavedSiteGridTile(
-                                site = site,
-                                iconSizeDp = siteIconSizeDp,
-                                isDragging = isDraggingTile,
-                                isMenuOpen = isMenuOpen,
-                                dragDelta = if (isDraggingTile) dragDelta else Offset.Zero,
-                                onClick = {
-                                    if (draggingId == null && menuSiteId == null) {
-                                        onSiteClick(site)
-                                    }
-                                },
-                                onDismissMenu = onDismissMenu,
-                                onEditClick = { onEditSite(site) },
-                                onDeleteClick = { onDeleteSite(site) },
-                                onSettingsClick = { onSiteSettings(site) }
-                            )
-                        } else {
-                            EmptyGridSlotTile(
-                                slotIndex = slotIndex,
-                                iconSizeDp = siteIconSizeDp,
-                                isDragActive = draggingId != null,
-                                onClick = {
-                                    if (draggingId == null && menuSiteId == null) {
-                                        onEmptySlotClick(slotIndex)
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onOpenMenu(hitSite.id)
+
+                                        var dragStarted = false
+                                        var dragSlop = Offset.Zero
+
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                            if (!change.pressed) break
+                                            val delta = change.positionChange()
+                                            if (!dragStarted) {
+                                                dragSlop += delta
+                                                if (dragSlop.getDistance() > touchSlop) {
+                                                    dragStarted = true
+                                                    onStartDragging(hitSite.id)
+                                                    dragDelta = dragSlop
+                                                    change.consume()
+                                                }
+                                            } else {
+                                                change.consume()
+                                                dragDelta += delta
+
+                                                val currentSlot = currentSites.firstOrNull { it.id == hitSite.id }
+                                                    ?.position
+                                                    ?: continue
+                                                val currentItem = gridState.layoutInfo.visibleItemsInfo
+                                                    .firstOrNull { it.index == currentSlot }
+                                                    ?: continue
+
+                                                val centerX =
+                                                    currentItem.offset.x + currentItem.size.width / 2f + dragDelta.x
+                                                val centerY =
+                                                    currentItem.offset.y + currentItem.size.height / 2f + dragDelta.y
+
+                                                val targetItem =
+                                                    gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                                        item.index != currentSlot &&
+                                                            centerX >= item.offset.x &&
+                                                            centerX <= item.offset.x + item.size.width &&
+                                                            centerY >= item.offset.y &&
+                                                            centerY <= item.offset.y + item.size.height
+                                                    }
+
+                                                if (targetItem != null) {
+                                                    dragDelta += Offset(
+                                                        x = (currentItem.offset.x - targetItem.offset.x).toFloat(),
+                                                        y = (currentItem.offset.y - targetItem.offset.y).toFloat()
+                                                    )
+                                                    onMoveOrSwapSlot(currentSlot, targetItem.index)
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                            }
+                                        }
+
+                                        if (dragStarted) {
+                                            onFinishDragging()
+                                            dragDelta = Offset.Zero
+                                        }
                                     }
                                 }
-                            )
+                        ) {
+                            items(
+                                count = totalGridSlots,
+                                key = { slotIndex -> "grid_slot_$slotIndex" }
+                            ) { slotIndex ->
+                                val site = sitesBySlot[slotIndex]
+                                val isDraggingTile = site != null && site.id == draggingId
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .zIndex(if (isDraggingTile) 10f else 0f)
+                                ) {
+                                    if (site != null) {
+                                        val isMenuOpen = site.id == menuSiteId
+                                        SavedSiteGridTile(
+                                            site = site,
+                                            iconSizeDp = siteIconSizeDp,
+                                            isDragging = isDraggingTile,
+                                            isMenuOpen = isMenuOpen,
+                                            dragDelta = if (isDraggingTile) dragDelta else Offset.Zero,
+                                            onClick = {
+                                                if (draggingId == null && menuSiteId == null) {
+                                                    onSiteClick(site)
+                                                }
+                                            },
+                                            onDismissMenu = onDismissMenu,
+                                            onEditClick = { onEditSite(site) },
+                                            onDeleteClick = { onDeleteSite(site) },
+                                            onSettingsClick = { onSiteSettings(site) }
+                                        )
+                                    } else {
+                                        EmptyGridSlotTile(
+                                            slotIndex = slotIndex,
+                                            iconSizeDp = siteIconSizeDp,
+                                            isDragActive = draggingId != null,
+                                            onClick = {
+                                                if (draggingId == null && menuSiteId == null) {
+                                                    onEmptySlotClick(slotIndex)
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
+
+                        HomeRamUsagePill(
+                            ramUsageMbFlow = ramUsageMbFlow,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 16.dp, bottom = 16.dp)
+                        )
                     }
                 }
+                HomeNavigationTab.TASKS -> {
+                    RunningTasksScreen(
+                        tasks = runningTasks,
+                        onOpenTask = onOpenTask,
+                        onCloseTask = onCloseTask,
+                        onCloseAllTasks = onCloseAllTasks,
+                        onBackToHome = { selectedTab = HomeNavigationTab.HOME }
+                    )
+                }
+                HomeNavigationTab.ADD -> {
+                    AddWebsiteScreen(
+                        isSaving = isSavingSite,
+                        onSave = { name, url ->
+                            onSaveNewSite(name, url)
+                            selectedTab = HomeNavigationTab.HOME
+                        },
+                        onBackToHome = { selectedTab = HomeNavigationTab.HOME }
+                    )
+                }
+                HomeNavigationTab.SETTINGS -> {
+                    AppSettingsScreen(
+                        hasNotificationPermission = hasNotificationPermission,
+                        cameraPaddingExtraDp = cameraPaddingExtraDp,
+                        gridColumns = gridColumns,
+                        gridRows = gridRows,
+                        siteIconSizeDp = siteIconSizeDp,
+                        themeMode = themeMode,
+                        currentVersionName = currentVersionName,
+                        updateCheckStatus = updateCheckStatus,
+                        updateDownloadProgress = updateDownloadProgress,
+                        onCheckForUpdates = onCheckForUpdates,
+                        onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
+                        canRequestPackageInstalls = canRequestPackageInstalls,
+                        onOpenInstallPermissionSettings = onOpenInstallPermissionSettings,
+                        onThemeModeChange = onThemeModeChange,
+                        onIncreaseGridColumns = onIncreaseGridColumns,
+                        onDecreaseGridColumns = onDecreaseGridColumns,
+                        onIncreaseGridRows = onIncreaseGridRows,
+                        onDecreaseGridRows = onDecreaseGridRows,
+                        onIncreaseSiteIconSize = onIncreaseSiteIconSize,
+                        onDecreaseSiteIconSize = onDecreaseSiteIconSize,
+                        onIncreaseCameraPadding = onIncreaseCameraPadding,
+                        onDecreaseCameraPadding = onDecreaseCameraPadding,
+                        onRequestNotificationPermission = onRequestNotificationPermission,
+                        onDismiss = { selectedTab = HomeNavigationTab.HOME }
+                    )
+                }
             }
-
-            HomeRamUsagePill(
-                ramUsageMbFlow = ramUsageMbFlow,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 16.dp, bottom = 16.dp)
-            )
         }
     }
 }
