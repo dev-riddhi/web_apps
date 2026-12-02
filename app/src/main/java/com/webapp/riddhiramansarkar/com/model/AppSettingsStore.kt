@@ -77,6 +77,40 @@ class AppSettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_REQUESTED_INITIAL_NOTIFICATION_PERMISSION, true).apply()
     }
 
+    fun getFloatingMenuMaxTransparencyPercent(): Int {
+        return prefs.getInt(
+            KEY_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT,
+            DEFAULT_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT
+        ).coerceIn(MIN_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT, MAX_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT)
+    }
+
+    fun setFloatingMenuMaxTransparencyPercent(percent: Int): Int {
+        val clamped = percent.coerceIn(
+            MIN_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT,
+            MAX_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT
+        )
+        prefs.edit().putInt(KEY_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT, clamped).apply()
+        return clamped
+    }
+
+    fun getFloatingMenuPosition(): Pair<Float, Float> {
+        val x = prefs.getFloat(KEY_FLOATING_MENU_X_FRACTION, DEFAULT_FLOATING_MENU_X_FRACTION)
+            .coerceIn(0f, 1f)
+        val y = prefs.getFloat(KEY_FLOATING_MENU_Y_FRACTION, DEFAULT_FLOATING_MENU_Y_FRACTION)
+            .coerceIn(0f, 1f)
+        return x to y
+    }
+
+    fun setFloatingMenuPosition(xFraction: Float, yFraction: Float): Pair<Float, Float> {
+        val cx = xFraction.coerceIn(0f, 1f)
+        val cy = yFraction.coerceIn(0f, 1f)
+        prefs.edit()
+            .putFloat(KEY_FLOATING_MENU_X_FRACTION, cx)
+            .putFloat(KEY_FLOATING_MENU_Y_FRACTION, cy)
+            .apply()
+        return cx to cy
+    }
+
     companion object {
         private const val PREFS_NAME = "app_settings_prefs"
         private const val KEY_THEME_MODE = "app_theme_mode"
@@ -86,6 +120,10 @@ class AppSettingsStore(context: Context) {
         private const val KEY_SHOW_RAM_CARD_ON_HOME = "show_ram_card_on_home"
         private const val KEY_REQUESTED_INITIAL_NOTIFICATION_PERMISSION =
             "requested_initial_notification_permission"
+        private const val KEY_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT =
+            "floating_menu_max_transparency_percent"
+        private const val KEY_FLOATING_MENU_X_FRACTION = "floating_menu_x_fraction"
+        private const val KEY_FLOATING_MENU_Y_FRACTION = "floating_menu_y_fraction"
 
         const val DEFAULT_GRID_COLUMNS = 3
         const val MIN_GRID_COLUMNS = 3
@@ -99,5 +137,12 @@ class AppSettingsStore(context: Context) {
         const val MIN_SITE_ICON_SIZE_DP = 42
         const val MAX_SITE_ICON_SIZE_DP = 90
         const val SITE_ICON_SIZE_STEP_DP = 4
+
+        const val DEFAULT_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT = 78
+        const val MIN_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT = 0
+        const val MAX_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT = 100
+
+        const val DEFAULT_FLOATING_MENU_X_FRACTION = 1f
+        const val DEFAULT_FLOATING_MENU_Y_FRACTION = 1f
     }
 }

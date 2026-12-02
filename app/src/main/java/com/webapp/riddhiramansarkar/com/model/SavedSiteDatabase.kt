@@ -28,7 +28,9 @@ data class SavedSiteEntity(
     val iconPng: ByteArray? = null,
     val adBlockEnabled: Boolean = true,
     val javaScriptEnabled: Boolean = true,
-    val keepRunningInBackground: Boolean = false
+    val keepRunningInBackground: Boolean = false,
+    val deviceMaskProfile: String = DeviceMaskProfile.DEFAULT.storageValue,
+    val deviceCpuArch: String = DeviceCpuArch.DEFAULT.storageValue
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -42,7 +44,9 @@ data class SavedSiteEntity(
             iconPng.contentEquals(other.iconPng) &&
             adBlockEnabled == other.adBlockEnabled &&
             javaScriptEnabled == other.javaScriptEnabled &&
-            keepRunningInBackground == other.keepRunningInBackground
+            keepRunningInBackground == other.keepRunningInBackground &&
+            deviceMaskProfile == other.deviceMaskProfile &&
+            deviceCpuArch == other.deviceCpuArch
     }
 
     override fun hashCode(): Int {
@@ -56,6 +60,8 @@ data class SavedSiteEntity(
         result = 31 * result + adBlockEnabled.hashCode()
         result = 31 * result + javaScriptEnabled.hashCode()
         result = 31 * result + keepRunningInBackground.hashCode()
+        result = 31 * result + deviceMaskProfile.hashCode()
+        result = 31 * result + deviceCpuArch.hashCode()
         return result
     }
 }
@@ -64,6 +70,9 @@ data class SavedSiteEntity(
 interface SavedSiteDao {
     @Query("SELECT * FROM saved_sites ORDER BY position ASC")
     fun observeAll(): Flow<List<SavedSiteEntity>>
+
+    @Query("SELECT * FROM saved_sites ORDER BY position ASC")
+    suspend fun getAll(): List<SavedSiteEntity>
 
     @Query("SELECT * FROM saved_sites WHERE iconPng IS NULL ORDER BY position ASC")
     suspend fun getSitesMissingIcons(): List<SavedSiteEntity>
@@ -102,13 +111,17 @@ interface SavedSiteDao {
     @Query(
         "UPDATE saved_sites SET adBlockEnabled = :adBlockEnabled, " +
             "javaScriptEnabled = :javaScriptEnabled, " +
-            "keepRunningInBackground = :keepRunningInBackground WHERE id = :id"
+            "keepRunningInBackground = :keepRunningInBackground, " +
+            "deviceMaskProfile = :deviceMaskProfile, " +
+            "deviceCpuArch = :deviceCpuArch WHERE id = :id"
     )
     suspend fun updateSettings(
         id: String,
         adBlockEnabled: Boolean,
         javaScriptEnabled: Boolean,
-        keepRunningInBackground: Boolean
+        keepRunningInBackground: Boolean,
+        deviceMaskProfile: String,
+        deviceCpuArch: String
     )
 
     @Query("DELETE FROM saved_sites WHERE id = :id")
@@ -128,7 +141,7 @@ interface SavedSiteDao {
     }
 }
 
-@Database(entities = [SavedSiteEntity::class], version = 3, exportSchema = false)
+@Database(entities = [SavedSiteEntity::class], version = 5, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun savedSiteDao(): SavedSiteDao
 
@@ -149,6 +162,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE saved_sites ADD COLUMN deviceMaskProfile TEXT NOT NULL DEFAULT 'android_phone'"
+                )
+                db.execSQL(
+                    "ALTER TABLE saved_sites ADD COLUMN deviceCpuArch TEXT NOT NULL DEFAULT 'arm64'"
+                )
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "UPDATE saved_sites SET deviceMaskProfile = 'android_phone', deviceCpuArch = 'arm64' " +
+                        "WHERE deviceMaskProfile = 'linux_mobile' AND deviceCpuArch = 'armv7'"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -156,7 +189,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "webapps.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

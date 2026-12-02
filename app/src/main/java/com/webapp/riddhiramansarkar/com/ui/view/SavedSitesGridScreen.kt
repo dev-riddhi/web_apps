@@ -84,6 +84,7 @@ fun SavedSitesGridScreen(
     showRamCardOnHome: Boolean,
     hasNotificationPermission: Boolean,
     themeMode: AppThemeMode,
+    floatingMenuMaxTransparencyPercent: Int,
     currentVersionName: String,
     updateCheckStatus: UpdateCheckStatus,
     updateDownloadProgress: UpdateDownloadProgress,
@@ -94,6 +95,7 @@ fun SavedSitesGridScreen(
     onDownloadAndInstallUpdate: (AppUpdateInfo) -> Unit,
     onToggleShowRamCardOnHome: (Boolean) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
+    onFloatingMenuMaxTransparencyChange: (Int) -> Unit,
     onIncreaseGridColumns: () -> Unit,
     onDecreaseGridColumns: () -> Unit,
     onIncreaseGridRows: () -> Unit,
@@ -430,6 +432,7 @@ fun SavedSitesGridScreen(
                         siteIconSizeDp = siteIconSizeDp,
                         showRamCardOnHome = showRamCardOnHome,
                         themeMode = themeMode,
+                        floatingMenuMaxTransparencyPercent = floatingMenuMaxTransparencyPercent,
                         currentVersionName = currentVersionName,
                         updateCheckStatus = updateCheckStatus,
                         updateDownloadProgress = updateDownloadProgress,
@@ -439,6 +442,7 @@ fun SavedSitesGridScreen(
                         onOpenInstallPermissionSettings = onOpenInstallPermissionSettings,
                         onToggleShowRamCardOnHome = onToggleShowRamCardOnHome,
                         onThemeModeChange = onThemeModeChange,
+                        onFloatingMenuMaxTransparencyChange = onFloatingMenuMaxTransparencyChange,
                         onIncreaseGridColumns = onIncreaseGridColumns,
                         onDecreaseGridColumns = onDecreaseGridColumns,
                         onIncreaseGridRows = onIncreaseGridRows,
@@ -588,7 +592,10 @@ private fun EmptyGridSlotTile(
     }
 }
 
-internal fun buildSlotSiteMap(sites: List<SavedSiteEntity>, maxSlots: Int): Map<Int, SavedSiteEntity> {
+internal fun buildSlotSiteMap(
+    sites: List<SavedSiteEntity>,
+    maxSlots: Int = Int.MAX_VALUE
+): Map<Int, SavedSiteEntity> {
     val map = LinkedHashMap<Int, SavedSiteEntity>(sites.size)
     val overflow = mutableListOf<SavedSiteEntity>()
     for (site in sites.sortedBy { it.position }) {

@@ -43,6 +43,7 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
     private val runningTasksLinkedList = WebTaskLinkedList()
     private val gridMoveMutex = Mutex()
     private val initialThemeMode = appSettingsStore.getThemeMode()
+    private val initialFloatingMenuPos = appSettingsStore.getFloatingMenuPosition()
     private val reusableMemInfo = Debug.MemoryInfo()
     private var ramPollingJob: Job? = null
 
@@ -60,6 +61,9 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
             siteIconSizeDp = appSettingsStore.getSiteIconSizeDp(),
             showRamCardOnHome = appSettingsStore.getShowRamCardOnHome(),
             themeMode = initialThemeMode,
+            floatingMenuMaxTransparencyPercent = appSettingsStore.getFloatingMenuMaxTransparencyPercent(),
+            floatingMenuXFraction = initialFloatingMenuPos.first,
+            floatingMenuYFraction = initialFloatingMenuPos.second,
             currentVersionName = installedVersionName,
             currentVersionCode = installedVersionCode
         )
@@ -299,6 +303,21 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(siteIconSizeDp = next) }
     }
 
+    fun setFloatingMenuMaxTransparencyPercent(percent: Int) {
+        val saved = appSettingsStore.setFloatingMenuMaxTransparencyPercent(percent)
+        _uiState.update { it.copy(floatingMenuMaxTransparencyPercent = saved) }
+    }
+
+    fun saveFloatingMenuPosition(xFraction: Float, yFraction: Float) {
+        val (savedX, savedY) = appSettingsStore.setFloatingMenuPosition(xFraction, yFraction)
+        _uiState.update {
+            it.copy(
+                floatingMenuXFraction = savedX,
+                floatingMenuYFraction = savedY
+            )
+        }
+    }
+
     fun hasRequestedInitialNotificationPermission(): Boolean {
         return appSettingsStore.hasRequestedInitialNotificationPermission()
     }
@@ -453,14 +472,18 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
         siteId: String,
         adBlockEnabled: Boolean,
         javaScriptEnabled: Boolean,
-        keepRunningInBackground: Boolean
+        keepRunningInBackground: Boolean,
+        deviceMaskProfile: String,
+        deviceCpuArch: String
     ) {
         viewModelScope.launch {
             repository.updateSiteSettings(
                 siteId = siteId,
                 adBlockEnabled = adBlockEnabled,
                 javaScriptEnabled = javaScriptEnabled,
-                keepRunningInBackground = keepRunningInBackground
+                keepRunningInBackground = keepRunningInBackground,
+                deviceMaskProfile = deviceMaskProfile,
+                deviceCpuArch = deviceCpuArch
             )
             val updatedNode = runningTasksLinkedList.find(siteId)
             if (updatedNode != null) {
@@ -498,7 +521,7 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
                 @Suppress("DEPRECATION")
                 application.packageManager.getPackageInfo(application.packageName, 0)
             }
-            val vName = packageInfo.versionName ?: "1.1"
+            val vName = packageInfo.versionName ?: "1.3"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 packageInfo.longVersionCode.toInt()
             } else {
@@ -506,6 +529,6 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
                 packageInfo.versionCode
             }
             Pair(vName, vCode)
-        }.getOrDefault(Pair("1.1", 2))
+        }.getOrDefault(Pair("1.3", 4))
     }
 }

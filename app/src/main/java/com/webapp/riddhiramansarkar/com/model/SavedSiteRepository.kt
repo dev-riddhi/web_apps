@@ -16,9 +16,20 @@ class SavedSiteRepository(private val context: Context) {
     fun observeSites(): Flow<List<SavedSiteEntity>> = dao.observeAll()
 
     suspend fun ensureSeededAndFetchMissingIcons() = withContext(Dispatchers.IO) {
+        val prefs = context.getSharedPreferences(PREFS_SITE_MIGRATIONS, Context.MODE_PRIVATE)
         if (dao.count() == 0) {
             val initialSites = loadLegacyPrefsOrDefaults()
             dao.insertAll(initialSites)
+            prefs.edit().putBoolean(KEY_SEEDED_SOCIAL_DEFAULTS, true).apply()
+        } else if (!prefs.getBoolean(KEY_SEEDED_SOCIAL_DEFAULTS, false)) {
+            val missingDefaults = computeMissingDefaultSites(
+                existingSites = dao.getAll(),
+                defaults = defaultSites()
+            )
+            if (missingDefaults.isNotEmpty()) {
+                dao.insertAll(missingDefaults)
+            }
+            prefs.edit().putBoolean(KEY_SEEDED_SOCIAL_DEFAULTS, true).apply()
         }
         val missing = dao.getSitesMissingIcons()
         for (site in missing) {
@@ -85,9 +96,18 @@ class SavedSiteRepository(private val context: Context) {
         siteId: String,
         adBlockEnabled: Boolean,
         javaScriptEnabled: Boolean,
-        keepRunningInBackground: Boolean
+        keepRunningInBackground: Boolean,
+        deviceMaskProfile: String,
+        deviceCpuArch: String
     ) = withContext(Dispatchers.IO) {
-        dao.updateSettings(siteId, adBlockEnabled, javaScriptEnabled, keepRunningInBackground)
+        dao.updateSettings(
+            id = siteId,
+            adBlockEnabled = adBlockEnabled,
+            javaScriptEnabled = javaScriptEnabled,
+            keepRunningInBackground = keepRunningInBackground,
+            deviceMaskProfile = deviceMaskProfile,
+            deviceCpuArch = deviceCpuArch
+        )
     }
 
     suspend fun moveToSlot(
@@ -145,10 +165,47 @@ class SavedSiteRepository(private val context: Context) {
         return defaultSites()
     }
 
-    private fun defaultSites(): List<SavedSiteEntity> = listOf(
-        SavedSiteEntity("youtube", "YouTube", "https://m.youtube.com", 0, "YT", 0xFFE53935),
-        SavedSiteEntity("youtube_music", "YouTube Music", "https://music.youtube.com", 1, "YTM", 0xFFFF0033)
-    )
+    private fun defaultSites(): List<SavedSiteEntity> = buildDefaultSites()
+
+    companion object {
+        private const val PREFS_SITE_MIGRATIONS = "saved_sites_prefs"
+        private const val KEY_SEEDED_SOCIAL_DEFAULTS = "seeded_social_defaults_v1"
+    }
+}
+
+internal fun buildDefaultSites(): List<SavedSiteEntity> = listOf(
+    SavedSiteEntity("youtube", "YouTube", "https://m.youtube.com", 0, "YT", 0xFFE53935),
+    SavedSiteEntity("youtube_music", "YouTube Music", "https://music.youtube.com", 1, "YTM", 0xFFFF0033),
+    SavedSiteEntity("facebook", "Facebook", "https://m.facebook.com", 2, "FB", 0xFF1877F2),
+    SavedSiteEntity("instagram", "Instagram", "https://www.instagram.com", 3, "IG", 0xFFE4405F),
+    SavedSiteEntity("x", "X", "https://x.com", 4, "X", 0xFF14171A)
+)
+
+internal fun computeMissingDefaultSites(
+    existingSites: List<SavedSiteEntity>,
+    defaults: List<SavedSiteEntity> = buildDefaultSites()
+): List<SavedSiteEntity> {
+    val existingIds = existingSites.mapTo(HashSet()) { it.id }
+    val existingHosts = existingSites.mapNotNullTo(HashSet()) { canonicalDefaultHost(it.url) }
+    val usedPositions = existingSites.mapTo(mutableListOf()) { it.position }
+
+    val toInsert = mutableListOf<SavedSiteEntity>()
+    for (candidate in defaults) {
+        val host = canonicalDefaultHost(candidate.url)
+        if (candidate.id in existingIds || (host != null && host in existingHosts)) {
+            continue
+        }
+        val freeSlot = findTargetGridPosition(usedPositions, requestedPosition = null)
+        usedPositions.add(freeSlot)
+        toInsert.add(candidate.copy(position = freeSlot))
+    }
+    return toInsert
+}
+
+private fun canonicalDefaultHost(url: String): String? {
+    val host = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: return null
+    val cleaned = host.removePrefix("www.").removePrefix("m.")
+    return if (cleaned == "twitter.com") "x.com" else cleaned
 }
 
 internal fun findTargetGridPosition(usedPositions: List<Int>, requestedPosition: Int?): Int {

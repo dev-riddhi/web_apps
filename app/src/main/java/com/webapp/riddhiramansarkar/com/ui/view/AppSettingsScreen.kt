@@ -21,6 +21,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -32,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.AppUpdateInfo
@@ -47,6 +49,7 @@ fun AppSettingsScreen(
     siteIconSizeDp: Int,
     showRamCardOnHome: Boolean,
     themeMode: AppThemeMode,
+    floatingMenuMaxTransparencyPercent: Int,
     currentVersionName: String,
     updateCheckStatus: UpdateCheckStatus,
     updateDownloadProgress: UpdateDownloadProgress,
@@ -56,6 +59,7 @@ fun AppSettingsScreen(
     onOpenInstallPermissionSettings: () -> Unit,
     onToggleShowRamCardOnHome: (Boolean) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
+    onFloatingMenuMaxTransparencyChange: (Int) -> Unit,
     onIncreaseGridColumns: () -> Unit,
     onDecreaseGridColumns: () -> Unit,
     onIncreaseGridRows: () -> Unit,
@@ -163,6 +167,40 @@ fun AppSettingsScreen(
                             Switch(
                                 checked = showRamCardOnHome,
                                 onCheckedChange = onToggleShowRamCardOnHome
+                            )
+                        }
+
+                        // Floating Menu Max Transparency
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Floating Icon Max Transparency",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "$floatingMenuMaxTransparencyPercent%",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = "Idle transparency of the WebView floating button (0% opaque – 100% invisible)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = floatingMenuMaxTransparencyPercent.toFloat(),
+                                onValueChange = { onFloatingMenuMaxTransparencyChange(it.roundToInt()) },
+                                valueRange = AppSettingsStore.MIN_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT.toFloat()..
+                                    AppSettingsStore.MAX_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT.toFloat(),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }

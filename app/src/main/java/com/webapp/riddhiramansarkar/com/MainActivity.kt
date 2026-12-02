@@ -9,6 +9,7 @@ import android.webkit.ServiceWorkerClient
 import android.webkit.ServiceWorkerController
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,12 +25,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import com.webapp.riddhiramansarkar.com.adblock.WebPageThemeBridge
 import com.webapp.riddhiramansarkar.com.adblock.WebRequestBlocker
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
+import com.webapp.riddhiramansarkar.com.model.CookieExportResult
+import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
+import com.webapp.riddhiramansarkar.com.model.SiteCookieExporter
 import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
 import com.webapp.riddhiramansarkar.com.ui.theme.WebAppsTheme
 import com.webapp.riddhiramansarkar.com.ui.view.BackgroundWebViewPool
@@ -39,8 +45,11 @@ import com.webapp.riddhiramansarkar.com.ui.view.SystemBarsFullscreenEffect
 import com.webapp.riddhiramansarkar.com.ui.view.WebsiteEditorDialog
 import com.webapp.riddhiramansarkar.com.ui.view.WebsiteSettingsDialog
 import com.webapp.riddhiramansarkar.com.ui.viewmodel.WebAppsViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -113,12 +122,55 @@ private fun WebAppsRoot(
     resolvedDarkTheme: Boolean
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val uiState by viewModel.uiState.collectAsState()
     var askedPermissionForCurrentPlayback by remember { mutableStateOf(false) }
     var hasNotificationPermission by remember {
         mutableStateOf(WebMediaBridge.hasNotificationPermission(context))
     }
+    var pendingCookieExport by remember { mutableStateOf<CookieExportResult?>(null) }
+    var pendingCookieImportSite by remember { mutableStateOf<SavedSiteEntity?>(null) }
     val webBgColor = MaterialTheme.colorScheme.background.toArgb()
+
+    val exportCookiesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { destinationUri ->
+        val exportResult = pendingCookieExport
+        pendingCookieExport = null
+        if (destinationUri != null && exportResult != null) {
+            coroutineScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    SiteCookieExporter.writeJsonToUri(context, destinationUri, exportResult.jsonContent)
+                }
+                val message = if (ok) {
+                    "Exported ${exportResult.cookieCount} cookies to ${exportResult.fileName}"
+                } else {
+                    "Failed to save cookies file"
+                }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val importCookiesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { sourceUri ->
+        val targetSite = pendingCookieImportSite
+        pendingCookieImportSite = null
+        if (sourceUri != null && targetSite != null) {
+            coroutineScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    SiteCookieExporter.importSiteCookiesFromUri(context, sourceUri, targetSite)
+                }
+                if (result.errorMessage == null && result.importedCount > 0) {
+                    BackgroundWebViewPool.destroy(targetSite.id)
+                }
+                val message = result.errorMessage
+                    ?: "Imported ${result.importedCount} cookies for ${targetSite.name}"
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     LaunchedEffect(uiState.themeMode, resolvedDarkTheme, webBgColor) {
         BackgroundWebViewPool.updateThemeForAllSessions(
@@ -157,12 +209,28 @@ private fun WebAppsRoot(
         }
     }
 
+    val activeSite = uiState.selectedSite
+    val resolvedCameraBgArgb = if (activeSite != null) {
+        WebPageThemeBridge.resolveCameraAreaColorArgb(
+            siteUrl = activeSite.url,
+            activePageUrl = viewModel.activePageUrl,
+            pageThemeColorArgb = uiState.pageThemeColorArgb,
+            isDarkTheme = resolvedDarkTheme,
+            fallbackArgb = webBgColor
+        )
+    } else {
+        webBgColor
+    }
+
     SystemBarsFullscreenEffect(
-        isFullscreen = uiState.selectedSite != null,
-        isDarkTheme = resolvedDarkTheme
+        isFullscreen = activeSite != null,
+        isDarkTheme = if (activeSite != null) {
+            WebPageThemeBridge.isDarkColor(resolvedCameraBgArgb)
+        } else {
+            resolvedDarkTheme
+        }
     )
 
-    val activeSite = uiState.selectedSite
     if (activeSite == null) {
         BackHandler(enabled = BackgroundWebViewPool.hasBackgroundSessions()) {
             (context as? Activity)?.moveTaskToBack(true)
@@ -180,6 +248,7 @@ private fun WebAppsRoot(
             showRamCardOnHome = uiState.showRamCardOnHome,
             hasNotificationPermission = hasNotificationPermission,
             themeMode = uiState.themeMode,
+            floatingMenuMaxTransparencyPercent = uiState.floatingMenuMaxTransparencyPercent,
             currentVersionName = uiState.currentVersionName,
             updateCheckStatus = uiState.updateCheckStatus,
             updateDownloadProgress = uiState.updateDownloadProgress,
@@ -190,6 +259,7 @@ private fun WebAppsRoot(
             onDownloadAndInstallUpdate = { info -> viewModel.downloadAndInstallUpdate(info) },
             onToggleShowRamCardOnHome = viewModel::setShowRamCardOnHome,
             onThemeModeChange = viewModel::setThemeMode,
+            onFloatingMenuMaxTransparencyChange = viewModel::setFloatingMenuMaxTransparencyPercent,
             onIncreaseGridColumns = viewModel::increaseGridColumns,
             onDecreaseGridColumns = viewModel::decreaseGridColumns,
             onIncreaseGridRows = viewModel::increaseGridRows,
@@ -237,14 +307,30 @@ private fun WebAppsRoot(
             WebsiteSettingsDialog(
                 site = settingsSite,
                 onDismiss = viewModel::dismissSiteSettings,
-                onSave = { adBlock, js, keepInBackground ->
+                onExportCookies = {
+                    val result = SiteCookieExporter.exportSiteCookies(settingsSite)
+                    pendingCookieExport = result
+                    exportCookiesLauncher.launch(result.fileName)
+                },
+                onImportCookies = {
+                    pendingCookieImportSite = settingsSite
+                    importCookiesLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+                onSave = { adBlock, js, keepInBackground, deviceProfile, cpuArch ->
                     if (keepInBackground &&
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         !WebMediaBridge.hasNotificationPermission(context)
                     ) {
                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
-                    viewModel.saveSiteSettings(settingsSite.id, adBlock, js, keepInBackground)
+                    viewModel.saveSiteSettings(
+                        siteId = settingsSite.id,
+                        adBlockEnabled = adBlock,
+                        javaScriptEnabled = js,
+                        keepRunningInBackground = keepInBackground,
+                        deviceMaskProfile = deviceProfile,
+                        deviceCpuArch = cpuArch
+                    )
                 }
             )
         }
@@ -257,6 +343,10 @@ private fun WebAppsRoot(
             canGoForward = uiState.canGoForward,
             ramUsageMbFlow = viewModel.ramUsageMb,
             pageThemeColorArgb = uiState.pageThemeColorArgb,
+            floatingMenuMaxTransparencyPercent = uiState.floatingMenuMaxTransparencyPercent,
+            floatingMenuXFraction = uiState.floatingMenuXFraction,
+            floatingMenuYFraction = uiState.floatingMenuYFraction,
+            onFloatingMenuPositionSaved = viewModel::saveFloatingMenuPosition,
             getActivePageUrl = { viewModel.activePageUrl },
             onActivePageUrlChanged = viewModel::onPageUrlChanged,
             onNavigationStateChanged = viewModel::onNavigationStateChanged,

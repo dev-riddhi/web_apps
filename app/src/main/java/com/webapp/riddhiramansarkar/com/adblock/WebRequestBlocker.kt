@@ -3,8 +3,25 @@ package com.webapp.riddhiramansarkar.com.adblock
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import com.webapp.riddhiramansarkar.com.AdBlockEngine
+import java.io.ByteArrayInputStream
 
 object WebRequestBlocker {
+    private const val DECISION_CACHE_CAPACITY = 1024
+    private const val MAX_CACHEABLE_URL_LENGTH = 260
+    private val EMPTY_BYTES = ByteArray(0)
+    private val EMPTY_JSON_BYTES = "{}".toByteArray(Charsets.UTF_8)
+
+    private val decisionCache = object : LinkedHashMap<String, Boolean>(
+        DECISION_CACHE_CAPACITY,
+        0.75f,
+        true
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean {
+            return size > DECISION_CACHE_CAPACITY
+        }
+    }
+
+    private val cacheLock = Any()
 
     fun intercept(
         request: WebResourceRequest,
@@ -53,10 +70,46 @@ object WebRequestBlocker {
             hasOrigin = hasOrigin
         )
 
-        return if (AdBlockEngine.shouldBlock(requestUrl, sourceUrl, requestType)) {
-            WebResourceResponse("text/plain", "utf-8", null)
+        if (!request.isForMainFrame && PrivacyTrackerGuard.isKnownTrackerUrl(requestUrl)) {
+            return buildBlockedResponse(requestType)
+        }
+
+        val shouldBlock = if (requestUrl.length <= MAX_CACHEABLE_URL_LENGTH) {
+            val cacheKey = "$requestType|${uri.host.orEmpty()}|${sourceUrl.substringBefore('#')}|$requestUrl"
+            val cached = synchronized(cacheLock) { decisionCache[cacheKey] }
+            cached ?: AdBlockEngine.shouldBlock(requestUrl, sourceUrl, requestType).also { result ->
+                synchronized(cacheLock) { decisionCache[cacheKey] = result }
+            }
+        } else {
+            AdBlockEngine.shouldBlock(requestUrl, sourceUrl, requestType)
+        }
+
+        return if (shouldBlock) {
+            buildBlockedResponse(requestType)
         } else {
             null
+        }
+    }
+
+    private fun buildBlockedResponse(requestType: String): WebResourceResponse {
+        return if (requestType == "xmlhttprequest") {
+            WebResourceResponse(
+                "application/json",
+                "utf-8",
+                200,
+                "OK",
+                emptyMap(),
+                ByteArrayInputStream(EMPTY_JSON_BYTES)
+            )
+        } else {
+            WebResourceResponse(
+                "text/plain",
+                "utf-8",
+                204,
+                "No Content",
+                emptyMap(),
+                ByteArrayInputStream(EMPTY_BYTES)
+            )
         }
     }
 

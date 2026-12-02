@@ -9,6 +9,7 @@ import android.os.Build
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -19,17 +20,22 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.webapp.riddhiramansarkar.com.AdBlockEngine
 import com.webapp.riddhiramansarkar.com.R
+import com.webapp.riddhiramansarkar.com.adblock.PrivacyTrackerGuard
 import com.webapp.riddhiramansarkar.com.adblock.WebPageThemeBridge
 import com.webapp.riddhiramansarkar.com.adblock.WebRequestBlocker
 import com.webapp.riddhiramansarkar.com.adblock.YouTubeAdBlocker
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
+import com.webapp.riddhiramansarkar.com.model.DeviceCpuArch
+import com.webapp.riddhiramansarkar.com.model.DeviceMaskProfile
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 
 class WebViewSessionCallbacks(
     var getActivePageUrl: () -> String = { "" },
@@ -49,6 +55,8 @@ class RetainedWebSession(
     val initialUrl: String,
     val adBlockEnabled: Boolean,
     val javaScriptEnabled: Boolean,
+    val deviceMaskProfile: DeviceMaskProfile,
+    val deviceCpuArch: DeviceCpuArch,
     var keepInBackground: Boolean,
     val contextWrapper: MutableContextWrapper,
     val webView: BackgroundAwareWebView,
@@ -63,6 +71,7 @@ class RetainedWebSession(
 
 object BackgroundWebViewPool {
     private val sessions = mutableMapOf<String, RetainedWebSession>()
+    private val emptyCosmeticHosts = ConcurrentHashMap.newKeySet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var currentThemeMode: AppThemeMode = AppThemeMode.SYSTEM
     private var currentIsDarkTheme: Boolean = false
@@ -78,12 +87,16 @@ object BackgroundWebViewPool {
     ): RetainedWebSession {
         currentThemeMode = themeMode
         currentIsDarkTheme = isDarkTheme
+        val maskProfile = DeviceMaskProfile.fromStorage(site.deviceMaskProfile)
+        val cpuArch = DeviceCpuArch.fromStorage(site.deviceCpuArch)
         val webContext = themedWebContext(context, themeMode, isDarkTheme)
         val existing = sessions[site.id]
         if (existing != null &&
             existing.initialUrl == site.url &&
             existing.adBlockEnabled == site.adBlockEnabled &&
-            existing.javaScriptEnabled == site.javaScriptEnabled
+            existing.javaScriptEnabled == site.javaScriptEnabled &&
+            existing.deviceMaskProfile == maskProfile &&
+            existing.deviceCpuArch == cpuArch
         ) {
             existing.contextWrapper.baseContext = webContext
             val themeFlipped = existing.lastAppliedDarkTheme != isDarkTheme
@@ -105,6 +118,9 @@ object BackgroundWebViewPool {
                 onHideCustomView = callbacks.onHideCustomView
             }
             existing.webView.setBackgroundColor(webBgColor)
+            runCatching {
+                CookieManager.getInstance().setAcceptThirdPartyCookies(existing.webView, !site.adBlockEnabled)
+            }
             applyWebViewAppTheme(existing.webView.settings, isDarkTheme)
             if (themeFlipped) {
                 existing.webView.reload()
@@ -164,7 +180,10 @@ object BackgroundWebViewPool {
             settings.javaScriptEnabled = site.javaScriptEnabled
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
-            WebDeviceMask.applyToWebView(context, this)
+            WebDeviceMask.applyToWebView(context, this, maskProfile, cpuArch)
+            runCatching {
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, !site.adBlockEnabled)
+            }
             applyWebViewAppTheme(settings, isDarkTheme)
             applyRendererPriority(this, site.keepRunningInBackground)
 
@@ -181,6 +200,7 @@ object BackgroundWebViewPool {
                 sessionCallbacks.onPageThemeColorChanged(color)
             }
             if (site.adBlockEnabled) {
+                PrivacyTrackerGuard.installDocumentStartHook(this)
                 YouTubeAdBlocker.installDocumentStartHook(this)
             }
 
@@ -228,9 +248,10 @@ object BackgroundWebViewPool {
                         session.currentUrl = url
                         sessionCallbacks.onActivePageUrlChanged(url)
                         if (view != null) {
-                            WebDeviceMask.injectFallbackIfNeeded(context, view)
+                            WebDeviceMask.injectFallbackIfNeeded(context, view, maskProfile, cpuArch)
                             WebMediaBridge.injectFallbackIfNeeded(view)
                             if (site.adBlockEnabled) {
+                                PrivacyTrackerGuard.injectFallbackIfNeeded(view)
                                 YouTubeAdBlocker.injectFallbackHookIfNeeded(view, url)
                             }
                         }
@@ -286,6 +307,8 @@ object BackgroundWebViewPool {
             initialUrl = site.url,
             adBlockEnabled = site.adBlockEnabled,
             javaScriptEnabled = site.javaScriptEnabled,
+            deviceMaskProfile = maskProfile,
+            deviceCpuArch = cpuArch,
             keepInBackground = site.keepRunningInBackground,
             contextWrapper = contextWrapper,
             webView = webView,
@@ -356,13 +379,20 @@ object BackgroundWebViewPool {
         adBlockEnabled: Boolean
     ) {
         if (!adBlockEnabled || view == null || url.isNullOrBlank()) return
-        if (session.lastCosmeticCssUrl == url) return
-        session.lastCosmeticCssUrl = url
+        val normalizedUrl = url.substringBefore('?').substringBefore('#')
+        if (session.lastCosmeticCssUrl == normalizedUrl) return
+        val host = runCatching { URI(normalizedUrl).host?.lowercase() }.getOrNull().orEmpty()
+        if (host.isNotEmpty() && host in emptyCosmeticHosts) return
+        session.lastCosmeticCssUrl = normalizedUrl
         scope.launch {
             val css = withContext(Dispatchers.IO) {
-                AdBlockEngine.getCosmeticCss(url)
+                AdBlockEngine.getCosmeticCss(normalizedUrl)
             }
-            if (css.isNotBlank() && session.currentUrl == url) {
+            if (css.isBlank()) {
+                if (host.isNotEmpty()) {
+                    emptyCosmeticHosts.add(host)
+                }
+            } else if (session.currentUrl.substringBefore('?').substringBefore('#') == normalizedUrl) {
                 YouTubeAdBlocker.injectCosmeticCss(view, css)
             }
         }

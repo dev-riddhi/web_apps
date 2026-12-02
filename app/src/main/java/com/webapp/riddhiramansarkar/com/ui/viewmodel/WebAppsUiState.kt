@@ -28,8 +28,11 @@ data class WebAppsUiState(
     val showRamCardOnHome: Boolean = true,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val pageThemeColorArgb: Int? = null,
-    val currentVersionName: String = "1.1",
-    val currentVersionCode: Int = 2,
+    val floatingMenuMaxTransparencyPercent: Int = AppSettingsStore.DEFAULT_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT,
+    val floatingMenuXFraction: Float = AppSettingsStore.DEFAULT_FLOATING_MENU_X_FRACTION,
+    val floatingMenuYFraction: Float = AppSettingsStore.DEFAULT_FLOATING_MENU_Y_FRACTION,
+    val currentVersionName: String = "1.3",
+    val currentVersionCode: Int = 4,
     val updateCheckStatus: UpdateCheckStatus = UpdateCheckStatus.Idle,
     val updateDownloadProgress: UpdateDownloadProgress = UpdateDownloadProgress.Idle
 )

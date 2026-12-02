@@ -102,6 +102,7 @@ WebApps/
   - **Close All Button:** A prominent **Close All Tabs** button with a cross icon at the bottom destroys all active sessions in one tap.
 
 ### E. Local Release Build & GitHub Release Workflow (`github_release.ps1` / `release.sh`)
+- **Version Bump Rule:** Every time the user asks to push code to GitHub, **always increment the app version by `+1`** (`versionCode` + 1 and `versionName` minor step, e.g., `1.2` -> `1.3`) in `app/build.gradle.kts` (and fallback defaults in `WebAppsUiState.kt` / `WebAppsViewModel.kt`) before building, releasing, and pushing.
 - Local release builds are created locally on developer machine and published via GitHub CLI (`gh`).
 - **Workflow:**
   1. Run `.\github_release.ps1` (or `./release.sh`).
