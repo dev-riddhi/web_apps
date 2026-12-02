@@ -31,16 +31,16 @@ import com.webapp.riddhiramansarkar.com.adblock.WebRequestBlocker
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
+import com.webapp.riddhiramansarkar.com.ui.theme.WebAppsTheme
 import com.webapp.riddhiramansarkar.com.ui.view.AppSettingsScreen
 import com.webapp.riddhiramansarkar.com.ui.view.BackgroundWebViewPool
 import com.webapp.riddhiramansarkar.com.ui.view.FullscreenWebViewScreen
+import com.webapp.riddhiramansarkar.com.ui.view.RunningTasksOverlay
 import com.webapp.riddhiramansarkar.com.ui.view.SavedSitesGridScreen
 import com.webapp.riddhiramansarkar.com.ui.view.SystemBarsFullscreenEffect
 import com.webapp.riddhiramansarkar.com.ui.view.WebsiteEditorDialog
 import com.webapp.riddhiramansarkar.com.ui.view.WebsiteSettingsDialog
-import com.webapp.riddhiramansarkar.com.ui.theme.WebAppsTheme
 import com.webapp.riddhiramansarkar.com.ui.viewmodel.WebAppsViewModel
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -210,6 +210,8 @@ private fun WebAppsRoot(
                 draggingId = uiState.draggingId,
                 menuSiteId = uiState.menuSiteId,
                 ramUsageMbFlow = viewModel.ramUsageMb,
+                runningTasksCount = uiState.runningTasks.size,
+                onTasksClick = viewModel::openRunningTasksOverlay,
                 onDismissMenu = viewModel::dismissSiteMenu,
                 onOpenMenu = viewModel::openSiteMenu,
                 onStartDragging = viewModel::startDragging,
@@ -226,6 +228,16 @@ private fun WebAppsRoot(
                 onSiteSettings = viewModel::openSiteSettings,
                 onMoveOrSwapSlot = viewModel::moveOrSwapSite
             )
+
+            if (uiState.showRunningTasksOverlay) {
+                RunningTasksOverlay(
+                    tasks = uiState.runningTasks,
+                    onOpenTask = viewModel::openTaskFromOverlay,
+                    onCloseTask = viewModel::closeRunningTask,
+                    onCloseAllTasks = viewModel::closeAllRunningTasks,
+                    onDismiss = viewModel::dismissRunningTasksOverlay
+                )
+            }
 
             if (uiState.showAddDialog) {
                 WebsiteEditorDialog(

@@ -133,9 +133,9 @@ fun WebsiteSettingsDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "Keep running in background")
+                        Text(text = "Keep running on app exit or locking phone")
                         Text(
-                            text = "Keep page alive when minimized or returning home",
+                            text = "Keep site active in background service when app is closed or screen is locked",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

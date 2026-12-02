@@ -309,3 +309,46 @@ fun GearIcon(tint: Color, size: Dp) {
         }
     }
 }
+
+@Composable
+fun TasksWindowIcon(tint: Color, size: Dp = 20.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 2.0.dp.toPx()
+        val corner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+        drawRoundRect(
+            color = tint.copy(alpha = 0.65f),
+            topLeft = Offset(this.size.width * 0.10f, this.size.height * 0.10f),
+            size = Size(this.size.width * 0.60f, this.size.height * 0.60f),
+            cornerRadius = corner,
+            style = Stroke(width = stroke)
+        )
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(this.size.width * 0.30f, this.size.height * 0.30f),
+            size = Size(this.size.width * 0.60f, this.size.height * 0.60f),
+            cornerRadius = corner,
+            style = Stroke(width = stroke)
+        )
+    }
+}
+
+@Composable
+fun CloseCrossIcon(tint: Color, size: Dp = 20.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 2.2.dp.toPx()
+        drawLine(
+            color = tint,
+            start = Offset(this.size.width * 0.22f, this.size.height * 0.22f),
+            end = Offset(this.size.width * 0.78f, this.size.height * 0.78f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(this.size.width * 0.78f, this.size.height * 0.22f),
+            end = Offset(this.size.width * 0.22f, this.size.height * 0.78f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}

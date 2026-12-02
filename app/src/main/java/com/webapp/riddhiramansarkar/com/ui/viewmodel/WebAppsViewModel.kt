@@ -18,6 +18,7 @@ import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import com.webapp.riddhiramansarkar.com.model.SavedSiteRepository
 import com.webapp.riddhiramansarkar.com.model.UpdateCheckStatus
 import com.webapp.riddhiramansarkar.com.model.UpdateDownloadProgress
+import com.webapp.riddhiramansarkar.com.model.WebTaskLinkedList
 import com.webapp.riddhiramansarkar.com.ui.view.BackgroundWebViewPool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +40,7 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
     private val repository = SavedSiteRepository(application)
     private val appSettingsStore = AppSettingsStore(application)
     private val updateManager = AppUpdateManager(application)
+    private val runningTasksLinkedList = WebTaskLinkedList()
     private val gridMoveMutex = Mutex()
     private val initialThemeMode = appSettingsStore.getThemeMode()
     private val reusableMemInfo = Debug.MemoryInfo()
@@ -176,13 +178,61 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
     fun openSite(site: SavedSiteEntity) {
         activePageUrl = site.url
         activeAdBlockEnabled = site.adBlockEnabled
+        runningTasksLinkedList.addOrUpdate(
+            siteId = site.id,
+            siteName = site.name,
+            url = site.url,
+            iconBytes = site.iconPng,
+            keepRunningOnExitOrLock = site.keepRunningInBackground
+        )
         _uiState.update {
             it.copy(
                 menuSiteId = null,
                 selectedSite = site,
+                runningTasks = runningTasksLinkedList.toList(),
                 canGoBack = false,
                 canGoForward = false,
                 pageThemeColorArgb = null
+            )
+        }
+    }
+
+    fun openRunningTasksOverlay() {
+        _uiState.update { it.copy(showRunningTasksOverlay = true, runningTasks = runningTasksLinkedList.toList()) }
+    }
+
+    fun dismissRunningTasksOverlay() {
+        _uiState.update { it.copy(showRunningTasksOverlay = false) }
+    }
+
+    fun openTaskFromOverlay(siteId: String) {
+        val site = latestDbSites.firstOrNull { it.id == siteId }
+        if (site != null) {
+            _uiState.update { it.copy(showRunningTasksOverlay = false) }
+            openSite(site)
+        }
+    }
+
+    fun closeRunningTask(siteId: String) {
+        runningTasksLinkedList.remove(siteId)
+        BackgroundWebViewPool.destroy(siteId)
+        _uiState.update { current ->
+            val updatedSelected = if (current.selectedSite?.id == siteId) null else current.selectedSite
+            current.copy(
+                selectedSite = updatedSelected,
+                runningTasks = runningTasksLinkedList.toList()
+            )
+        }
+    }
+
+    fun closeAllRunningTasks() {
+        runningTasksLinkedList.clear()
+        BackgroundWebViewPool.destroyAll()
+        _uiState.update {
+            it.copy(
+                selectedSite = null,
+                showRunningTasksOverlay = false,
+                runningTasks = emptyList()
             )
         }
     }
@@ -382,8 +432,9 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             try {
                 BackgroundWebViewPool.destroy(site.id)
+                runningTasksLinkedList.remove(site.id)
                 repository.updateSite(site, name, url)
-                _uiState.update { it.copy(editingSite = null) }
+                _uiState.update { it.copy(editingSite = null, runningTasks = runningTasksLinkedList.toList()) }
             } finally {
                 _uiState.update { it.copy(isSavingSite = false) }
             }
@@ -392,7 +443,8 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteSite(site: SavedSiteEntity) {
         BackgroundWebViewPool.destroy(site.id)
-        _uiState.update { it.copy(menuSiteId = null) }
+        runningTasksLinkedList.remove(site.id)
+        _uiState.update { it.copy(menuSiteId = null, runningTasks = runningTasksLinkedList.toList()) }
         viewModelScope.launch {
             repository.deleteSite(site.id)
         }
@@ -412,9 +464,6 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
         javaScriptEnabled: Boolean,
         keepRunningInBackground: Boolean
     ) {
-        if (!keepRunningInBackground) {
-            BackgroundWebViewPool.destroy(siteId)
-        }
         viewModelScope.launch {
             repository.updateSiteSettings(
                 siteId = siteId,
@@ -422,7 +471,11 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
                 javaScriptEnabled = javaScriptEnabled,
                 keepRunningInBackground = keepRunningInBackground
             )
-            _uiState.update { it.copy(settingsSite = null) }
+            val updatedNode = runningTasksLinkedList.find(siteId)
+            if (updatedNode != null) {
+                updatedNode.keepRunningOnExitOrLock = keepRunningInBackground
+            }
+            _uiState.update { it.copy(settingsSite = null, runningTasks = runningTasksLinkedList.toList()) }
         }
     }
 

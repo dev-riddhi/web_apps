@@ -5,6 +5,7 @@ import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import com.webapp.riddhiramansarkar.com.model.UpdateCheckStatus
 import com.webapp.riddhiramansarkar.com.model.UpdateDownloadProgress
+import com.webapp.riddhiramansarkar.com.model.WebTaskNode
 
 data class WebAppsUiState(
     val sites: List<SavedSiteEntity> = emptyList(),
@@ -14,6 +15,8 @@ data class WebAppsUiState(
     val showAddDialog: Boolean = false,
     val addTargetSlot: Int? = null,
     val showAppSettingsDialog: Boolean = false,
+    val showRunningTasksOverlay: Boolean = false,
+    val runningTasks: List<WebTaskNode> = emptyList(),
     val editingSite: SavedSiteEntity? = null,
     val settingsSite: SavedSiteEntity? = null,
     val isSavingSite: Boolean = false,

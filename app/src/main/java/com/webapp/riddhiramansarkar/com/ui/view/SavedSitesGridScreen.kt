@@ -67,6 +67,8 @@ fun SavedSitesGridScreen(
     draggingId: String?,
     menuSiteId: String?,
     ramUsageMbFlow: StateFlow<Int>,
+    runningTasksCount: Int = 0,
+    onTasksClick: () -> Unit = {},
     onDismissMenu: () -> Unit,
     onOpenMenu: (String) -> Unit,
     onStartDragging: (String) -> Unit,
@@ -310,6 +312,21 @@ fun SavedSitesGridScreen(
                 FloatingActionButtonMenuItem(
                     onClick = {
                         fabMenuExpanded = false
+                        onTasksClick()
+                    },
+                    icon = {
+                        TasksWindowIcon(
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            size = 20.dp
+                        )
+                    },
+                    text = { Text(if (runningTasksCount > 0) "Tasks ($runningTasksCount)" else "Tasks") },
+                    modifier = Modifier.semantics { traversalIndex = 1f }
+                )
+
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabMenuExpanded = false
                         onAppSettingsClick()
                     },
                     icon = {
@@ -319,7 +336,7 @@ fun SavedSitesGridScreen(
                         )
                     },
                     text = { Text("Settings") },
-                    modifier = Modifier.semantics { traversalIndex = 1f }
+                    modifier = Modifier.semantics { traversalIndex = 2f }
                 )
 
                 FloatingActionButtonMenuItem(
@@ -334,7 +351,7 @@ fun SavedSitesGridScreen(
                         )
                     },
                     text = { Text("Add website") },
-                    modifier = Modifier.semantics { traversalIndex = 2f }
+                    modifier = Modifier.semantics { traversalIndex = 3f }
                 )
             }
         }
