@@ -22,7 +22,6 @@ data class WebAppsUiState(
     val isSavingSite: Boolean = false,
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
-    val cameraPaddingExtraDp: Int = AppSettingsStore.DEFAULT_CAMERA_PADDING_EXTRA_DP,
     val gridColumns: Int = AppSettingsStore.DEFAULT_GRID_COLUMNS,
     val gridRows: Int = AppSettingsStore.DEFAULT_GRID_ROWS,
     val siteIconSizeDp: Int = AppSettingsStore.DEFAULT_SITE_ICON_SIZE_DP,

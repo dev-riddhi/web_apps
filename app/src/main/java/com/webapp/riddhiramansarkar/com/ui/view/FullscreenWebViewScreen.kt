@@ -111,7 +111,6 @@ fun FullscreenWebViewScreen(
     canGoBack: Boolean,
     canGoForward: Boolean,
     ramUsageMbFlow: StateFlow<Int>,
-    cameraPaddingExtraDp: Int,
     pageThemeColorArgb: Int?,
     getActivePageUrl: () -> String,
     onActivePageUrlChanged: (String) -> Unit,

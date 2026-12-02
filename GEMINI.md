@@ -50,7 +50,7 @@ WebApps/
 │       │       │   ├── WebMediaBridge.kt             # JS <-> MediaSession bridge (@JavascriptInterface)
 │       │       │   └── WebMediaPlaybackService.kt    # Foreground service & media notification
 │       │       ├── model/                            # Data layer & persistence
-│       │       │   ├── AppSettingsStore.kt           # SharedPreferences (grid size, theme, camera padding)
+│       │       │   ├── AppSettingsStore.kt           # SharedPreferences (grid size, theme)
 │       │       │   ├── AppUpdateInfo.kt              # Update status & metadata data models
 │       │       │   ├── AppUpdateManager.kt           # GitHub release checker, SHA-256 verifier & installer
 │       │       │   ├── SavedSiteDatabase.kt          # Room DB, Entity & Dao (saved_sites)
@@ -59,7 +59,7 @@ WebApps/
 │       │       │   └── WebTaskLinkedList.kt          # Doubly linked list for active running websites
 │       │       └── ui/                               # Presentation layer
 │       │           ├── theme/                        # Material 3 Expressive theme, colors, typography
-│       │           ├── view/                         # Composable views (Grid, WebView, TopBar, Dialogs, AppSettingsScreen, RunningTasksScreen, AddWebsiteScreen)
+│       │           ├── view/                         # Composable views (Grid, WebView, Dialogs, AppSettingsScreen, RunningTasksScreen, AddWebsiteScreen)
 │       │           └── viewmodel/                    # WebAppsViewModel & WebAppsUiState
 │       ├── test/                                     # JVM unit tests
 │       └── androidTest/                              # Instrumented Android tests
@@ -88,7 +88,7 @@ WebApps/
 
 ### C. Categorized App Settings Page (`AppSettingsScreen.kt`)
 - Divided into Material 3 elevated section cards:
-  1. **Appearance & Display** (App Theme, RAM Card visibility toggle, Camera Cutout Extra Padding)
+  1. **Appearance & Display** (App Theme, RAM Card visibility toggle)
   2. **Home Grid Layout** (Grid Columns, Grid Rows, Website Icon Size)
   3. **Permissions & Background Controls** (Media Notification Permission status)
   4. **App Updates** (Installed Version, Check Updates, Update Banner)

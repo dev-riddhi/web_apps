@@ -179,7 +179,6 @@ private fun WebAppsRoot(
             runningTasks = uiState.runningTasks,
             showRamCardOnHome = uiState.showRamCardOnHome,
             hasNotificationPermission = hasNotificationPermission,
-            cameraPaddingExtraDp = uiState.cameraPaddingExtraDp,
             themeMode = uiState.themeMode,
             currentVersionName = uiState.currentVersionName,
             updateCheckStatus = uiState.updateCheckStatus,
@@ -197,8 +196,6 @@ private fun WebAppsRoot(
             onDecreaseGridRows = viewModel::decreaseGridRows,
             onIncreaseSiteIconSize = viewModel::increaseSiteIconSize,
             onDecreaseSiteIconSize = viewModel::decreaseSiteIconSize,
-            onIncreaseCameraPadding = viewModel::increaseCameraPadding,
-            onDecreaseCameraPadding = viewModel::decreaseCameraPadding,
             onRequestNotificationPermission = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -259,7 +256,6 @@ private fun WebAppsRoot(
             canGoBack = uiState.canGoBack,
             canGoForward = uiState.canGoForward,
             ramUsageMbFlow = viewModel.ramUsageMb,
-            cameraPaddingExtraDp = uiState.cameraPaddingExtraDp,
             pageThemeColorArgb = uiState.pageThemeColorArgb,
             getActivePageUrl = { viewModel.activePageUrl },
             onActivePageUrlChanged = viewModel::onPageUrlChanged,

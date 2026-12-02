@@ -83,7 +83,6 @@ fun SavedSitesGridScreen(
     runningTasks: List<WebTaskNode>,
     showRamCardOnHome: Boolean,
     hasNotificationPermission: Boolean,
-    cameraPaddingExtraDp: Int,
     themeMode: AppThemeMode,
     currentVersionName: String,
     updateCheckStatus: UpdateCheckStatus,
@@ -101,8 +100,6 @@ fun SavedSitesGridScreen(
     onDecreaseGridRows: () -> Unit,
     onIncreaseSiteIconSize: () -> Unit,
     onDecreaseSiteIconSize: () -> Unit,
-    onIncreaseCameraPadding: () -> Unit,
-    onDecreaseCameraPadding: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenTask: (siteId: String) -> Unit,
     onCloseTask: (siteId: String) -> Unit,
@@ -428,7 +425,6 @@ fun SavedSitesGridScreen(
                 HomeNavigationTab.SETTINGS -> {
                     AppSettingsScreen(
                         hasNotificationPermission = hasNotificationPermission,
-                        cameraPaddingExtraDp = cameraPaddingExtraDp,
                         gridColumns = gridColumns,
                         gridRows = gridRows,
                         siteIconSizeDp = siteIconSizeDp,
@@ -449,8 +445,6 @@ fun SavedSitesGridScreen(
                         onDecreaseGridRows = onDecreaseGridRows,
                         onIncreaseSiteIconSize = onIncreaseSiteIconSize,
                         onDecreaseSiteIconSize = onDecreaseSiteIconSize,
-                        onIncreaseCameraPadding = onIncreaseCameraPadding,
-                        onDecreaseCameraPadding = onDecreaseCameraPadding,
                         onRequestNotificationPermission = onRequestNotificationPermission,
                         onDismiss = { selectedTab = HomeNavigationTab.HOME }
                     )

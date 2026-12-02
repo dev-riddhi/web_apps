@@ -42,7 +42,6 @@ import com.webapp.riddhiramansarkar.com.model.UpdateDownloadProgress
 @Composable
 fun AppSettingsScreen(
     hasNotificationPermission: Boolean,
-    cameraPaddingExtraDp: Int,
     gridColumns: Int,
     gridRows: Int,
     siteIconSizeDp: Int,
@@ -63,8 +62,6 @@ fun AppSettingsScreen(
     onDecreaseGridRows: () -> Unit,
     onIncreaseSiteIconSize: () -> Unit,
     onDecreaseSiteIconSize: () -> Unit,
-    onIncreaseCameraPadding: () -> Unit,
-    onDecreaseCameraPadding: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -168,16 +165,6 @@ fun AppSettingsScreen(
                                 onCheckedChange = onToggleShowRamCardOnHome
                             )
                         }
-
-                        // Camera Padding Stepper
-                        SettingStepperSection(
-                            title = "Camera Cutout Extra Padding",
-                            valueText = "+$cameraPaddingExtraDp dp",
-                            canDecrease = cameraPaddingExtraDp > AppSettingsStore.MIN_CAMERA_PADDING_EXTRA_DP,
-                            canIncrease = cameraPaddingExtraDp < AppSettingsStore.MAX_CAMERA_PADDING_EXTRA_DP,
-                            onDecrease = onDecreaseCameraPadding,
-                            onIncrease = onIncreaseCameraPadding
-                        )
                     }
                 }
 

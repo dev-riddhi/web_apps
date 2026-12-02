@@ -18,17 +18,6 @@ class AppSettingsStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun getCameraPaddingExtraDp(): Int {
-        return prefs.getInt(KEY_CAMERA_PADDING_EXTRA_DP, DEFAULT_CAMERA_PADDING_EXTRA_DP)
-            .coerceIn(MIN_CAMERA_PADDING_EXTRA_DP, MAX_CAMERA_PADDING_EXTRA_DP)
-    }
-
-    fun setCameraPaddingExtraDp(valueDp: Int): Int {
-        val clamped = valueDp.coerceIn(MIN_CAMERA_PADDING_EXTRA_DP, MAX_CAMERA_PADDING_EXTRA_DP)
-        prefs.edit().putInt(KEY_CAMERA_PADDING_EXTRA_DP, clamped).apply()
-        return clamped
-    }
-
     fun getThemeMode(): AppThemeMode {
         return AppThemeMode.fromStorage(prefs.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.storageValue))
     }
@@ -90,7 +79,6 @@ class AppSettingsStore(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "app_settings_prefs"
-        private const val KEY_CAMERA_PADDING_EXTRA_DP = "camera_padding_extra_dp"
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_GRID_COLUMNS = "grid_columns"
         private const val KEY_GRID_ROWS = "grid_rows"
@@ -98,11 +86,6 @@ class AppSettingsStore(context: Context) {
         private const val KEY_SHOW_RAM_CARD_ON_HOME = "show_ram_card_on_home"
         private const val KEY_REQUESTED_INITIAL_NOTIFICATION_PERMISSION =
             "requested_initial_notification_permission"
-
-        const val DEFAULT_CAMERA_PADDING_EXTRA_DP = 14
-        const val MIN_CAMERA_PADDING_EXTRA_DP = 4
-        const val MAX_CAMERA_PADDING_EXTRA_DP = 16
-        const val CAMERA_PADDING_STEP_DP = 2
 
         const val DEFAULT_GRID_COLUMNS = 3
         const val MIN_GRID_COLUMNS = 3

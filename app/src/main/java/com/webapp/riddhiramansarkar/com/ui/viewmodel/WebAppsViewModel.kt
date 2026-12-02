@@ -55,7 +55,6 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
 
     private val _uiState = MutableStateFlow(
         WebAppsUiState(
-            cameraPaddingExtraDp = appSettingsStore.getCameraPaddingExtraDp(),
             gridColumns = appSettingsStore.getGridColumns(),
             gridRows = appSettingsStore.getGridRows(),
             siteIconSizeDp = appSettingsStore.getSiteIconSizeDp(),
@@ -258,20 +257,6 @@ class WebAppsViewModel(application: Application) : AndroidViewModel(application)
     fun setShowRamCardOnHome(enabled: Boolean) {
         val next = appSettingsStore.setShowRamCardOnHome(enabled)
         _uiState.update { it.copy(showRamCardOnHome = next) }
-    }
-
-    fun increaseCameraPadding() {
-        val next = appSettingsStore.setCameraPaddingExtraDp(
-            _uiState.value.cameraPaddingExtraDp + AppSettingsStore.CAMERA_PADDING_STEP_DP
-        )
-        _uiState.update { it.copy(cameraPaddingExtraDp = next) }
-    }
-
-    fun decreaseCameraPadding() {
-        val next = appSettingsStore.setCameraPaddingExtraDp(
-            _uiState.value.cameraPaddingExtraDp - AppSettingsStore.CAMERA_PADDING_STEP_DP
-        )
-        _uiState.update { it.copy(cameraPaddingExtraDp = next) }
     }
 
     fun setThemeMode(mode: AppThemeMode) {
