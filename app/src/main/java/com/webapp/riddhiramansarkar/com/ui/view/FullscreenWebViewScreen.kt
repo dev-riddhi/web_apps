@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.os.Build
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -18,16 +20,20 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,13 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -85,29 +87,17 @@ fun SystemBarsFullscreenEffect(isFullscreen: Boolean, isDarkTheme: Boolean) {
             WindowCompat.setDecorFitsSystemWindows(window, false)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val attrs = window.attributes
-                attrs.layoutInDisplayCutoutMode = if (isFullscreen) {
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                } else {
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
-                }
+                attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 window.attributes = attrs
             }
             val controller = WindowInsetsControllerCompat(window, view)
             controller.isAppearanceLightStatusBars = !isDarkTheme
             controller.isAppearanceLightNavigationBars = !isDarkTheme
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (isFullscreen) {
-                controller.hide(WindowInsetsCompat.Type.statusBars())
-                controller.show(WindowInsetsCompat.Type.navigationBars())
-            } else {
-                controller.show(WindowInsetsCompat.Type.systemBars())
-            }
+            controller.show(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {
-            if (isFullscreen && window != null) {
-                WindowInsetsControllerCompat(window, view)
-                    .show(WindowInsetsCompat.Type.systemBars())
+            window?.let {
+                WindowInsetsControllerCompat(it, view).show(WindowInsetsCompat.Type.systemBars())
             }
         }
     }
@@ -262,8 +252,9 @@ fun FullscreenWebViewScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(fallbackBg)
+            .windowInsetsPadding(WindowInsets.statusBars)
     ) {
-        // Full Edge-to-Edge WebView
+        // Full WebView sitting below status bar (time, battery, Wi-Fi)
         AndroidView(
             factory = {
                 (webView.parent as? ViewGroup)?.removeView(webView)
@@ -463,51 +454,63 @@ private fun WebViewFloatingControlsFab(
             color = cardBgColor,
             border = cardBorder,
             shadowElevation = 6.dp,
-            modifier = Modifier
-                .size(56.dp)
-                .pointerInput(Unit) {
-                    var lastTapTime = 0L
-                    var lastTapPosition = Offset.Zero
-                    val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis
-
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull() ?: continue
-
-                            if (change.changedToDown()) {
-                                val currentTime = System.currentTimeMillis()
-                                val currentPosition = change.position
-                                val timeDiff = currentTime - lastTapTime
-                                val dist = (currentPosition - lastTapPosition).getDistance()
-
-                                if (timeDiff in 40L..doubleTapTimeout && dist < 100f) {
-                                    // Double tap detected: consume event, wake up visibility and toggle expanded menu!
-                                    change.consume()
-                                    lastTapTime = 0L
-                                    isIdleTransparent = false
-                                    expanded = !expanded
-                                } else {
-                                    // Single tap: DO NOT consume change, allowing single clicks to pass through to the WebView underneath!
-                                    lastTapTime = currentTime
-                                    lastTapPosition = currentPosition
-                                }
-                            }
-                        }
-                    }
-                }
+            modifier = Modifier.size(56.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (expanded) {
+            if (expanded) {
+                // Single tap closes the floating menu when expanded!
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable {
+                            expanded = false
+                            isIdleTransparent = false
+                        }
+                ) {
                     CloseCrossIcon(
                         tint = cardContentColor,
                         size = 20.dp
                     )
-                } else {
-                    GearIcon(
-                        tint = cardContentColor,
-                        size = 22.dp
+                }
+            } else {
+                // When collapsed, double tap opens menu, single tap passes through to WebView underneath!
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AndroidView(
+                        factory = { ctx ->
+                            val frameLayout = FrameLayout(ctx)
+                            val gestureDetector = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+                                override fun onDown(e: MotionEvent): Boolean {
+                                    return false // Return false so single tap passes through to WebView!
+                                }
+
+                                override fun onSingleTapUp(e: MotionEvent): Boolean {
+                                    return false // Return false so single tap passes through to WebView!
+                                }
+
+                                override fun onDoubleTap(e: MotionEvent): Boolean {
+                                    isIdleTransparent = false
+                                    expanded = true
+                                    return true // Consume double tap to expand menu
+                                }
+                            })
+
+                            frameLayout.setOnTouchListener { _, event ->
+                                gestureDetector.onTouchEvent(event)
+                            }
+                            frameLayout
+                        },
+                        modifier = Modifier.fillMaxSize()
                     )
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        GearIcon(
+                            tint = cardContentColor,
+                            size = 22.dp
+                        )
+                    }
                 }
             }
         }
