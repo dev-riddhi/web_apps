@@ -37,6 +37,7 @@ class WebMediaPlaybackService : Service() {
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var notificationManager: NotificationManager
     private var wakeLock: PowerManager.WakeLock? = null
+    private var foregroundStarted: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -64,6 +65,11 @@ class WebMediaPlaybackService : Service() {
             })
             isActive = true
         }
+        WebMediaBridge.onDirectPlaybackPositionUpdate = { state ->
+            if (::mediaSession.isInitialized) {
+                updatePlaybackStateOnly(state)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -71,6 +77,7 @@ class WebMediaPlaybackService : Service() {
         if (action == ACTION_STOP) {
             WebMediaBridge.dispatchAction("pause")
             WebMediaBridge.stopService()
+            foregroundStarted = false
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
             return START_NOT_STICKY
@@ -88,18 +95,23 @@ class WebMediaPlaybackService : Service() {
         updateSession(state)
         val notification = buildNotification(state)
 
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
+        if (foregroundStarted) {
+            runCatching { notificationManager.notify(NOTIFICATION_ID, notification) }
+        } else {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+                foregroundStarted = true
+            }.onFailure {
+                stopSelf()
             }
-        }.onFailure {
-            stopSelf()
         }
         return START_NOT_STICKY
     }
@@ -115,6 +127,8 @@ class WebMediaPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        WebMediaBridge.onDirectPlaybackPositionUpdate = null
+        foregroundStarted = false
         releaseWakeAndAudioFocus()
         mediaSession.isActive = false
         mediaSession.release()
@@ -168,7 +182,10 @@ class WebMediaPlaybackService : Service() {
             metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, state.icon)
         }
         mediaSession.setMetadata(metadataBuilder.build())
+        updatePlaybackStateOnly(state)
+    }
 
+    private fun updatePlaybackStateOnly(state: WebMediaState) {
         val playbackState = PlaybackStateCompat.Builder()
             .setActions(
                 PlaybackStateCompat.ACTION_PLAY or
@@ -236,6 +253,9 @@ class WebMediaPlaybackService : Service() {
             }
             .setContentIntent(contentIntent)
             .setOngoing(state.isPlaying)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(android.R.drawable.ic_media_previous, "Previous", prevIntent)
             .addAction(playPauseIcon, playPauseLabel, playPauseIntent)

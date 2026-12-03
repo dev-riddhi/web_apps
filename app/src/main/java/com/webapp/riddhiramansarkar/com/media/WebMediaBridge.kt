@@ -79,6 +79,12 @@ object WebMediaBridge {
     private var backgroundKeepEnabled: Boolean = false
 
     @Volatile
+    private var lastNotifiedSignature: String = ""
+
+    @Volatile
+    var onDirectPlaybackPositionUpdate: ((WebMediaState) -> Unit)? = null
+
+    @Volatile
     var currentState: WebMediaState = WebMediaState()
         private set
 
@@ -240,6 +246,7 @@ object WebMediaBridge {
     fun stopService() {
         val ctx = appContext ?: return
         serviceStarted = false
+        lastNotifiedSignature = ""
         artworkFetchJob?.cancel()
         currentArtworkUrl = ""
         cachedArtworkUrl = ""
@@ -270,6 +277,7 @@ object WebMediaBridge {
             cachedArtworkUrl = normalized
             cachedArtworkBitmap = bitmap
             currentState = currentState.copy(icon = bitmap)
+            lastNotifiedSignature = ""
             if (currentState.isPlaying || serviceStarted || backgroundKeepEnabled) {
                 pushStateToService()
             }
@@ -355,7 +363,11 @@ object WebMediaBridge {
                 isBackgroundKeepAlive = backgroundKeepEnabled
             )
             fetchArtworkIfNeeded(normalizedArt)
-            if (isPlaying || serviceStarted || backgroundKeepEnabled) {
+            val sig = "$isPlaying|$cleanedTitle|$resolvedArtist|$resolvedAlbum|$normalizedArt|${durationMs.coerceAtLeast(0L)}"
+            if (serviceStarted && sig == lastNotifiedSignature && onDirectPlaybackPositionUpdate != null) {
+                mainHandler.post { onDirectPlaybackPositionUpdate?.invoke(currentState) }
+            } else if (isPlaying || serviceStarted || backgroundKeepEnabled) {
+                lastNotifiedSignature = sig
                 pushStateToService()
             }
         }
@@ -539,6 +551,13 @@ object WebMediaBridge {
             }
             if (location.hostname.indexOf('youtube.com') !== -1) {
               try {
+                var ytThumb = document.querySelector(
+                  'ytmusic-player-bar img.image, ytmusic-player-bar img, .ytmusic-player-bar img, ' +
+                  'ytm-player-bar img, .player-bar img, img.yt-img-shadow'
+                );
+                if (ytThumb && ytThumb.src && ytThumb.src.indexOf('http') === 0) {
+                  return ytThumb.src;
+                }
                 var params = new URLSearchParams(location.search);
                 var vid = params.get('v');
                 if (!vid && location.pathname.indexOf('/shorts/') === 0) {
@@ -579,6 +598,11 @@ object WebMediaBridge {
             var title = (meta && meta.title) ||
               firstText([
                 'ytmusic-player-bar .title',
+                'ytmusic-player-bar yt-formatted-string.title',
+                'ytm-player-bar .title',
+                '.player-bar .title',
+                '.song-title',
+                'ytmusic-player-page .title',
                 'ytd-watch-metadata #title h1 yt-formatted-string',
                 '.slim-video-information-title',
                 'h2.slim-video-information-title',
@@ -590,6 +614,12 @@ object WebMediaBridge {
             var artist = (meta && meta.artist) ||
               firstText([
                 'ytmusic-player-bar .byline',
+                'ytmusic-player-bar .subtitle',
+                'ytm-player-bar .byline',
+                'ytm-player-bar .subtitle',
+                '.player-bar .byline',
+                '.player-bar .subtitle',
+                'ytmusic-player-page .byline',
                 'ytd-watch-metadata ytd-channel-name #text a',
                 '.slim-owner-icon-and-title .ytm-owner-name',
                 'ytm-slim-owner-renderer .ytm-owner-name',

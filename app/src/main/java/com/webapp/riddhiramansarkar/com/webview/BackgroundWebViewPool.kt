@@ -563,32 +563,43 @@ object BackgroundWebViewPool {
 class BackgroundAwareWebView(context: Context) : WebView(context) {
     @Volatile
     var allowBackgroundPlayback: Boolean = false
+    private var lastReportedWindowVisibility: Int = View.VISIBLE
+    private var lastReportedViewVisibility: Int = View.VISIBLE
+    private var lastReportedWindowFocus: Boolean = true
 
     private fun shouldStayVisibleInBackground(): Boolean {
         return allowBackgroundPlayback
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
-        if (shouldStayVisibleInBackground() && visibility != View.VISIBLE) {
-            super.onWindowVisibilityChanged(View.VISIBLE)
-        } else {
-            super.onWindowVisibilityChanged(visibility)
+        val targetVisibility = if (shouldStayVisibleInBackground()) View.VISIBLE else visibility
+        if (shouldStayVisibleInBackground() && targetVisibility == lastReportedWindowVisibility) {
+            return
         }
+        lastReportedWindowVisibility = targetVisibility
+        super.onWindowVisibilityChanged(targetVisibility)
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        if (shouldStayVisibleInBackground() && visibility != View.VISIBLE) {
-            super.onVisibilityChanged(changedView, View.VISIBLE)
-        } else {
-            super.onVisibilityChanged(changedView, visibility)
+        val targetVisibility = if (shouldStayVisibleInBackground()) View.VISIBLE else visibility
+        if (shouldStayVisibleInBackground() &&
+            changedView === this &&
+            targetVisibility == lastReportedViewVisibility
+        ) {
+            return
         }
+        if (changedView === this) {
+            lastReportedViewVisibility = targetVisibility
+        }
+        super.onVisibilityChanged(changedView, targetVisibility)
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        if (shouldStayVisibleInBackground() && !hasWindowFocus) {
-            super.onWindowFocusChanged(true)
-        } else {
-            super.onWindowFocusChanged(hasWindowFocus)
+        val targetFocus = if (shouldStayVisibleInBackground()) true else hasWindowFocus
+        if (shouldStayVisibleInBackground() && targetFocus == lastReportedWindowFocus) {
+            return
         }
+        lastReportedWindowFocus = targetFocus
+        super.onWindowFocusChanged(targetFocus)
     }
 }

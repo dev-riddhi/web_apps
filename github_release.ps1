@@ -48,7 +48,13 @@ Write-Host "      APK SHA-256: $sha256" -ForegroundColor Green
 # 3. Generate Update Metadata JSON
 Write-Host "[3/5] Generating update.json Metadata..." -ForegroundColor Yellow
 $downloadUrl = "https://github.com/dev-riddhi/web_apps/releases/download/$tagName/app-release.apk"
-$releaseNotes = "Release $tagName - Native Rust adblocking, in-app GitHub update system, and performance improvements."
+$releaseNotes = @"
+Release $tagName - What's New & Changed:
+- Media & YouTube Music Fix: Improved YouTube Music track/artist/artwork extraction for iQOO & Android media notifications, and eliminated lock/unlock audio jitter by removing 1Hz foreground service restarts and deduplicating redundant WebView visibility/focus events.
+- Hidden Sites & Biometric Security: Added biometric-gated Hidden Sites tab & page, Security settings (Fingerprint/Face toggles, regex URL duplicate restriction), per-site Lock/Hide options, and Settings toggle for the Hidden nav tab.
+- Full Site Data Backup: Export, import, and delete Cookies (including HttpOnly), localStorage, and sessionStorage per site or for all sites in Settings.
+- Lifecycle & Android 16 Fixes: Per-WebView Activity lifecycle filtering, unified page top bars, minimal Tasks cards, per-permission Settings buttons, and Android 13-16 FragmentActivity permission launcher fix.
+"@
 
 $metadata = [ordered]@{
     applicationId = "com.webapp.riddhiramansarkar.com"
