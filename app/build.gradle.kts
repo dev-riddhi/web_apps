@@ -98,6 +98,7 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.media)
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
