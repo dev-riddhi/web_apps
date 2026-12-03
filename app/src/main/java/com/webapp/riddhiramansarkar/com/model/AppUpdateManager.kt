@@ -91,6 +91,7 @@ class AppUpdateManager(private val context: Context) {
                 throw IllegalStateException("Failed to fetch update.json: HTTP ${connection.responseCode}")
             }
             val text = connection.inputStream.bufferedReader().use { it.readText() }
+                .trimStart('\uFEFF', ' ', '\n', '\r', '\t')
             val json = JSONObject(text)
             return AppUpdateInfo(
                 applicationId = json.optString("applicationId", context.packageName),
@@ -187,17 +188,19 @@ class AppUpdateManager(private val context: Context) {
 
     fun promptInstallApk(apkFile: File) {
         if (!apkFile.exists()) return
-        val apkUri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching {
+            val apkUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
         }
-        context.startActivity(intent)
     }
 
     private fun computeSha256(file: File): String {
