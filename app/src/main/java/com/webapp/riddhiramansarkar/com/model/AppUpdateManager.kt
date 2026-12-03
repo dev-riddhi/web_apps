@@ -1,9 +1,12 @@
 package com.webapp.riddhiramansarkar.com.model
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +22,34 @@ class AppUpdateManager(private val context: Context) {
 
     companion object {
         const val GITHUB_RELEASES_API = "https://api.github.com/repos/dev-riddhi/web_apps/releases/latest"
+        const val GITHUB_RELEASES_LIST_API = "https://api.github.com/repos/dev-riddhi/web_apps/releases?per_page=20"
+    }
+
+    suspend fun fetchAllReleases(): Result<List<AppUpdateInfo>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val connection = (URL(GITHUB_RELEASES_LIST_API).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", "WebApps-Android/${context.packageName}")
+                setRequestProperty("Accept", "application/vnd.github.v3+json")
+            }
+            try {
+                if (connection.responseCode !in 200..299) {
+                    throw IllegalStateException("GitHub API returned HTTP ${connection.responseCode}")
+                }
+                val jsonText = connection.inputStream.bufferedReader().use { it.readText() }
+                val releasesArray = org.json.JSONArray(jsonText)
+                val parsed = mutableListOf<AppUpdateInfo>()
+                for (i in 0 until releasesArray.length()) {
+                    val obj = releasesArray.optJSONObject(i) ?: continue
+                    if (obj.optBoolean("draft", false)) continue
+                    parseReleaseObject(obj)?.let { parsed.add(it) }
+                }
+                parsed.sortedByDescending { it.versionCode }
+            } finally {
+                connection.disconnect()
+            }
+        }
     }
 
     suspend fun checkForUpdates(currentVersionCode: Int): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
@@ -34,41 +65,7 @@ class AppUpdateManager(private val context: Context) {
                     throw IllegalStateException("GitHub API returned HTTP ${connection.responseCode}")
                 }
                 val jsonText = connection.inputStream.bufferedReader().use { it.readText() }
-                val releaseObj = JSONObject(jsonText)
-                val tagName = releaseObj.optString("tag_name", "").removePrefix("v")
-                val releaseNotes = releaseObj.optString("body", "No release notes provided.")
-                val assets = releaseObj.optJSONArray("assets") ?: throw IllegalStateException("No assets in release")
-
-                var metadataAssetUrl: String? = null
-                var apkAssetUrl: String? = null
-
-                for (i in 0 until assets.length()) {
-                    val asset = assets.getJSONObject(i)
-                    val name = asset.optString("name", "")
-                    val downloadUrl = asset.optString("browser_download_url", "")
-                    if (name.equals("update.json", ignoreCase = true)) {
-                        metadataAssetUrl = downloadUrl
-                    } else if (name.endsWith(".apk", ignoreCase = true)) {
-                        apkAssetUrl = downloadUrl
-                    }
-                }
-
-                val updateInfo = if (!metadataAssetUrl.isNullOrBlank()) {
-                    fetchUpdateJson(metadataAssetUrl)
-                } else if (!apkAssetUrl.isNullOrBlank()) {
-                    val parsedCode = parseVersionCodeFromTag(tagName)
-                    AppUpdateInfo(
-                        applicationId = context.packageName,
-                        versionCode = parsedCode,
-                        versionName = tagName,
-                        sha256 = "",
-                        downloadUrl = apkAssetUrl,
-                        releaseNotes = releaseNotes
-                    )
-                } else {
-                    null
-                }
-
+                val updateInfo = parseReleaseObject(JSONObject(jsonText))
                 if (updateInfo != null && updateInfo.versionCode > currentVersionCode) {
                     updateInfo
                 } else {
@@ -77,6 +74,51 @@ class AppUpdateManager(private val context: Context) {
             } finally {
                 connection.disconnect()
             }
+        }
+    }
+
+    private fun parseReleaseObject(releaseObj: JSONObject): AppUpdateInfo? {
+        val tagName = releaseObj.optString("tag_name", "").removePrefix("v")
+        val releaseNotes = releaseObj.optString("body", "No release notes provided.")
+        val assets = releaseObj.optJSONArray("assets") ?: return null
+
+        var metadataAssetUrl: String? = null
+        var apkAssetUrl: String? = null
+
+        for (i in 0 until assets.length()) {
+            val asset = assets.getJSONObject(i)
+            val name = asset.optString("name", "")
+            val downloadUrl = asset.optString("browser_download_url", "")
+            if (name.equals("update.json", ignoreCase = true)) {
+                metadataAssetUrl = downloadUrl
+            } else if (name.endsWith(".apk", ignoreCase = true)) {
+                apkAssetUrl = downloadUrl
+            }
+        }
+
+        return if (!metadataAssetUrl.isNullOrBlank()) {
+            runCatching { fetchUpdateJson(metadataAssetUrl) }.getOrNull()
+                ?: apkAssetUrl?.let {
+                    AppUpdateInfo(
+                        applicationId = context.packageName,
+                        versionCode = parseVersionCodeFromTag(tagName),
+                        versionName = tagName,
+                        sha256 = "",
+                        downloadUrl = it,
+                        releaseNotes = releaseNotes
+                    )
+                }
+        } else if (!apkAssetUrl.isNullOrBlank()) {
+            AppUpdateInfo(
+                applicationId = context.packageName,
+                versionCode = parseVersionCodeFromTag(tagName),
+                versionName = tagName,
+                sha256 = "",
+                downloadUrl = apkAssetUrl,
+                releaseNotes = releaseNotes
+            )
+        } else {
+            null
         }
     }
 
@@ -180,6 +222,52 @@ class AppUpdateManager(private val context: Context) {
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}")
             ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun saveApkToDownloads(apkFile: File, versionName: String): String {
+        val fileName = "WebApps-v$versionName.apk"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Unable to create file in Downloads")
+            try {
+                resolver.openOutputStream(uri)?.use { output ->
+                    apkFile.inputStream().use { input ->
+                        input.copyTo(output)
+                    }
+                } ?: throw IllegalStateException("Unable to write APK to Downloads")
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                return "Downloads/$fileName"
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                .apply { mkdirs() }
+            val destFile = File(downloadsDir, fileName)
+            apkFile.copyTo(destFile, overwrite = true)
+            return "Downloads/$fileName"
+        }
+    }
+
+    fun promptUninstallSelf() {
+        runCatching {
+            val intent = Intent(Intent.ACTION_DELETE).apply {
+                data = Uri.parse("package:${context.packageName}")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)

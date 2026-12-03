@@ -165,14 +165,21 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
         if (_uiState.value.updateCheckStatus is UpdateCheckStatus.Checking) return
         _uiState.update { it.copy(updateCheckStatus = UpdateCheckStatus.Checking) }
         viewModelScope.launch {
-            val result = updateManager.checkForUpdates(_uiState.value.currentVersionCode)
-            result.onSuccess { info ->
-                val status = if (info != null) {
-                    UpdateCheckStatus.UpdateAvailable(info)
-                } else {
-                    UpdateCheckStatus.UpToDate
+            val result = updateManager.fetchAllReleases()
+            result.onSuccess { releases ->
+                val latest = releases.firstOrNull()
+                val status = when {
+                    releases.isEmpty() -> UpdateCheckStatus.UpToDate
+                    silent && latest != null && latest.versionCode <= _uiState.value.currentVersionCode ->
+                        UpdateCheckStatus.Idle
+                    else -> UpdateCheckStatus.ReleasesLoaded(releases = releases, selectedIndex = 0)
                 }
-                _uiState.update { it.copy(updateCheckStatus = status) }
+                _uiState.update {
+                    it.copy(
+                        updateCheckStatus = status,
+                        updateDownloadProgress = UpdateDownloadProgress.Idle
+                    )
+                }
             }.onFailure { err ->
                 if (silent) {
                     _uiState.update { it.copy(updateCheckStatus = UpdateCheckStatus.Idle) }
@@ -189,23 +196,76 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun selectNewerRelease() {
+        val current = _uiState.value.updateCheckStatus as? UpdateCheckStatus.ReleasesLoaded ?: return
+        if (current.selectedIndex > 0) {
+            _uiState.update {
+                it.copy(
+                    updateCheckStatus = current.copy(selectedIndex = current.selectedIndex - 1),
+                    updateDownloadProgress = UpdateDownloadProgress.Idle
+                )
+            }
+        }
+    }
+
+    fun selectPreviousRelease() {
+        val current = _uiState.value.updateCheckStatus as? UpdateCheckStatus.ReleasesLoaded ?: return
+        if (current.selectedIndex < current.releases.lastIndex) {
+            _uiState.update {
+                it.copy(
+                    updateCheckStatus = current.copy(selectedIndex = current.selectedIndex + 1),
+                    updateDownloadProgress = UpdateDownloadProgress.Idle
+                )
+            }
+        }
+    }
+
     fun downloadAndInstallUpdate(updateInfo: AppUpdateInfo) {
         if (_uiState.value.updateDownloadProgress is UpdateDownloadProgress.Downloading ||
             _uiState.value.updateDownloadProgress is UpdateDownloadProgress.VerifyingChecksum
         ) return
+        val isDowngrade = updateInfo.versionCode < _uiState.value.currentVersionCode
         viewModelScope.launch {
             _uiState.update { it.copy(updateDownloadProgress = UpdateDownloadProgress.Downloading(0)) }
             val result = updateManager.downloadAndVerifyApk(updateInfo) { progress ->
-                _uiState.update { it.copy(updateDownloadProgress = progress) }
+                if (progress !is UpdateDownloadProgress.ReadyToInstall) {
+                    _uiState.update { it.copy(updateDownloadProgress = progress) }
+                }
             }
             result.onSuccess { apkFile ->
-                _uiState.update {
-                    it.copy(updateDownloadProgress = UpdateDownloadProgress.ReadyToInstall(apkFile, updateInfo))
-                }
-                if (updateManager.canRequestPackageInstalls()) {
-                    updateManager.promptInstallApk(apkFile)
+                if (isDowngrade) {
+                    runCatching {
+                        kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            updateManager.saveApkToDownloads(apkFile, updateInfo.versionName)
+                        }
+                    }.onSuccess { savedLocation ->
+                        apkFile.delete()
+                        _uiState.update {
+                            it.copy(
+                                updateDownloadProgress = UpdateDownloadProgress.ReadyToDowngrade(
+                                    savedLocation = savedLocation,
+                                    info = updateInfo
+                                )
+                            )
+                        }
+                    }.onFailure { err ->
+                        _uiState.update {
+                            it.copy(
+                                updateDownloadProgress = UpdateDownloadProgress.Failed(
+                                    err.message ?: "Failed to save APK to Downloads"
+                                )
+                            )
+                        }
+                    }
                 } else {
-                    updateManager.openInstallPermissionSettings()
+                    _uiState.update {
+                        it.copy(updateDownloadProgress = UpdateDownloadProgress.ReadyToInstall(apkFile, updateInfo))
+                    }
+                    if (updateManager.canRequestPackageInstalls()) {
+                        updateManager.promptInstallApk(apkFile)
+                    } else {
+                        updateManager.openInstallPermissionSettings()
+                    }
                 }
             }.onFailure { err ->
                 _uiState.update {
@@ -217,6 +277,10 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
         }
+    }
+
+    fun promptUninstallSelf() {
+        updateManager.promptUninstallSelf()
     }
 
     fun canRequestPackageInstalls(): Boolean = updateManager.canRequestPackageInstalls()
@@ -260,7 +324,7 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
                 @Suppress("DEPRECATION")
                 application.packageManager.getPackageInfo(application.packageName, 0)
             }
-            val vName = packageInfo.versionName ?: "1.5"
+            val vName = packageInfo.versionName ?: "1.1"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 packageInfo.longVersionCode.toInt()
             } else {
@@ -268,6 +332,6 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
                 packageInfo.versionCode
             }
             Pair(vName, vCode)
-        }.getOrDefault(Pair("1.5", 6))
+        }.getOrDefault(Pair("1.1", 1))
     }
 }

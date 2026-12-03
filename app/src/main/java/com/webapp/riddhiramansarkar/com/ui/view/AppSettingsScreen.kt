@@ -41,6 +41,7 @@ import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.UpdateCheckStatus
 import com.webapp.riddhiramansarkar.com.model.UpdateDownloadProgress
 import com.webapp.riddhiramansarkar.com.model.UrlRestrictionMode
+import com.webapp.riddhiramansarkar.com.ui.components.ChevronButton
 import com.webapp.riddhiramansarkar.com.ui.components.CreatorSignatureCard
 import com.webapp.riddhiramansarkar.com.ui.components.PageTopBar
 import com.webapp.riddhiramansarkar.com.ui.components.SettingStepperSection
@@ -544,47 +545,106 @@ fun AppSettingsScreen(
                                     color = MaterialTheme.colorScheme.error
                                 )
                             }
-                            is UpdateCheckStatus.UpdateAvailable -> {
-                                val info = checkStatus.info
-                                Surface(
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.padding(16.dp)
-                                    ) {
-                                        Text(
-                                            text = "New Update Available: v${info.versionName}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                        Text(
-                                            text = info.releaseNotes,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            maxLines = 4,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (info.sha256.isNotBlank()) {
-                                            Text(
-                                                text = "SHA-256: ${info.sha256.take(16)}...",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                            )
-                                        }
+                            is UpdateCheckStatus.UpdateAvailable,
+                            is UpdateCheckStatus.ReleasesLoaded -> {
+                                val releasesLoaded = checkStatus as? UpdateCheckStatus.ReleasesLoaded
+                                val info = releasesLoaded?.selectedRelease
+                                    ?: (checkStatus as? UpdateCheckStatus.UpdateAvailable)?.info
+                                if (info != null) {
+                                    val isNewer = info.versionCode > uiState.currentVersionCode
+                                    val isCurrent = info.versionCode == uiState.currentVersionCode
+                                    val isOlder = info.versionCode < uiState.currentVersionCode
+                                    val statusBadge = when {
+                                        isNewer -> "New Update Available"
+                                        isCurrent -> "Installed Version"
+                                        else -> "Previous Version"
+                                    }
 
-                                        when (val dlStatus = uiState.updateDownloadProgress) {
-                                            is UpdateDownloadProgress.Idle -> {
-                                                Button(
-                                                    onClick = { viewModel.downloadAndInstallUpdate(info) },
+                                    Surface(
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.padding(16.dp)
+                                        ) {
+                                            if (releasesLoaded != null && releasesLoaded.releases.size > 1) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
                                                     modifier = Modifier.fillMaxWidth()
                                                 ) {
-                                                    Text("Download & Install Update")
+                                                    ChevronButton(
+                                                        isLeft = true,
+                                                        enabled = releasesLoaded.selectedIndex > 0,
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        description = "Newer Release",
+                                                        onClick = viewModel::selectNewerRelease
+                                                    )
+                                                    Text(
+                                                        text = if (releasesLoaded.selectedIndex == 0) {
+                                                            "Latest (${releasesLoaded.selectedIndex + 1}/${releasesLoaded.releases.size})"
+                                                        } else {
+                                                            "Release ${releasesLoaded.selectedIndex + 1}/${releasesLoaded.releases.size}"
+                                                        },
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                    ChevronButton(
+                                                        isLeft = false,
+                                                        enabled = releasesLoaded.selectedIndex < releasesLoaded.releases.lastIndex,
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        description = "Previous Release",
+                                                        onClick = viewModel::selectPreviousRelease
+                                                    )
                                                 }
                                             }
+
+                                            Text(
+                                                text = "$statusBadge: v${info.versionName} (Build ${info.versionCode})",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            Text(
+                                                text = info.releaseNotes,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                maxLines = 4,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (info.sha256.isNotBlank()) {
+                                                Text(
+                                                    text = "SHA-256: ${info.sha256.take(16)}...",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                                )
+                                            }
+                                            if (isOlder) {
+                                                Text(
+                                                    text = "Note: Android requires uninstalling the newer version before installing an older APK.",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                                )
+                                            }
+
+                                            when (val dlStatus = uiState.updateDownloadProgress) {
+                                                is UpdateDownloadProgress.Idle -> {
+                                                    Button(
+                                                        onClick = { viewModel.downloadAndInstallUpdate(info) },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Text(
+                                                            when {
+                                                                isNewer -> "Download & Update"
+                                                                isCurrent -> "Reinstall v${info.versionName}"
+                                                                else -> "Download v${info.versionName}"
+                                                            }
+                                                        )
+                                                    }
+                                                }
                                             is UpdateDownloadProgress.Downloading -> {
                                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                     Text(
@@ -627,11 +687,38 @@ fun AppSettingsScreen(
                                                         }
                                                     } else {
                                                         Button(
-                                                            onClick = { viewModel.downloadAndInstallUpdate(info) },
+                                                            onClick = { viewModel.promptInstallApk(dlStatus.apkFile) },
                                                             modifier = Modifier.fillMaxWidth()
                                                         ) {
                                                             Text("Install Package")
                                                         }
+                                                    }
+                                                }
+                                            }
+                                            is UpdateDownloadProgress.ReadyToDowngrade -> {
+                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Text(
+                                                        text = "Saved to ${dlStatus.savedLocation} (Checksum Verified ✓)",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                    Text(
+                                                        text = "To downgrade: back up your WebView login data first, then uninstall this version and install ${dlStatus.savedLocation} from your Downloads folder.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                    OutlinedButton(
+                                                        onClick = onExportAllSitesData,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Text("Backup All Sites Data (JSON)")
+                                                    }
+                                                    Button(
+                                                        onClick = viewModel::promptUninstallSelf,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Text("Uninstall Current App")
                                                     }
                                                 }
                                             }
@@ -650,6 +737,7 @@ fun AppSettingsScreen(
                                             }
                                         }
                                     }
+                                }
                                 }
                             }
                             else -> {}
