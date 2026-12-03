@@ -1,4 +1,4 @@
-package com.webapp.riddhiramansarkar.com.ui.view
+package com.webapp.riddhiramansarkar.com.webview
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -29,6 +29,7 @@ import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.DeviceCpuArch
 import com.webapp.riddhiramansarkar.com.model.DeviceMaskProfile
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
+import com.webapp.riddhiramansarkar.com.model.SiteKeepRunningMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,7 +58,7 @@ class RetainedWebSession(
     val javaScriptEnabled: Boolean,
     val deviceMaskProfile: DeviceMaskProfile,
     val deviceCpuArch: DeviceCpuArch,
-    var keepInBackground: Boolean,
+    var keepRunningMode: SiteKeepRunningMode,
     val contextWrapper: MutableContextWrapper,
     val webView: BackgroundAwareWebView,
     val callbacks: WebViewSessionCallbacks,
@@ -89,6 +90,7 @@ object BackgroundWebViewPool {
         currentIsDarkTheme = isDarkTheme
         val maskProfile = DeviceMaskProfile.fromStorage(site.deviceMaskProfile)
         val cpuArch = DeviceCpuArch.fromStorage(site.deviceCpuArch)
+        val keepMode = site.resolvedKeepRunningMode
         val webContext = themedWebContext(context, themeMode, isDarkTheme)
         val existing = sessions[site.id]
         if (existing != null &&
@@ -101,9 +103,9 @@ object BackgroundWebViewPool {
             existing.contextWrapper.baseContext = webContext
             val themeFlipped = existing.lastAppliedDarkTheme != isDarkTheme
             existing.lastAppliedDarkTheme = isDarkTheme
-            existing.keepInBackground = site.keepRunningInBackground
+            existing.keepRunningMode = keepMode
             existing.hasLoadedSiteIcon = existing.hasLoadedSiteIcon || site.iconPng != null
-            existing.webView.allowBackgroundPlayback = site.keepRunningInBackground
+            existing.webView.allowBackgroundPlayback = keepMode.keepRunningOnExitOrLock
             (existing.webView.parent as? ViewGroup)?.removeView(existing.webView)
             existing.callbacks.apply {
                 getActivePageUrl = callbacks.getActivePageUrl
@@ -125,7 +127,7 @@ object BackgroundWebViewPool {
             if (themeFlipped) {
                 existing.webView.reload()
             }
-            applyRendererPriority(existing.webView, site.keepRunningInBackground)
+            applyRendererPriority(existing.webView, keepMode.keepRunningOnExitOrLock)
             existing.webView.onResume()
             existing.webView.resumeTimers()
 
@@ -142,7 +144,7 @@ object BackgroundWebViewPool {
                 webView = existing.webView,
                 siteName = site.name,
                 initialIconBytes = site.iconPng,
-                keepRunningInBackground = site.keepRunningInBackground,
+                keepRunningInBackground = keepMode.keepRunningOnExitOrLock,
                 onNeedNotificationPermission = { existing.callbacks.onNeedNotificationPermission() }
             )
             WebPageThemeBridge.attachWebView(existing.webView) { color ->
@@ -171,7 +173,7 @@ object BackgroundWebViewPool {
         lateinit var session: RetainedWebSession
         val contextWrapper = MutableContextWrapper(webContext)
         val webView = BackgroundAwareWebView(contextWrapper).apply {
-            allowBackgroundPlayback = site.keepRunningInBackground
+            allowBackgroundPlayback = keepMode.keepRunningOnExitOrLock
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -185,14 +187,14 @@ object BackgroundWebViewPool {
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, !site.adBlockEnabled)
             }
             applyWebViewAppTheme(settings, isDarkTheme)
-            applyRendererPriority(this, site.keepRunningInBackground)
+            applyRendererPriority(this, keepMode.keepRunningOnExitOrLock)
 
             WebMediaBridge.attachWebView(
                 context = context,
                 webView = this,
                 siteName = site.name,
                 initialIconBytes = site.iconPng,
-                keepRunningInBackground = site.keepRunningInBackground,
+                keepRunningInBackground = keepMode.keepRunningOnExitOrLock,
                 onNeedNotificationPermission = { sessionCallbacks.onNeedNotificationPermission() }
             )
             WebPageThemeBridge.attachWebView(this) { color ->
@@ -309,7 +311,7 @@ object BackgroundWebViewPool {
             javaScriptEnabled = site.javaScriptEnabled,
             deviceMaskProfile = maskProfile,
             deviceCpuArch = cpuArch,
-            keepInBackground = site.keepRunningInBackground,
+            keepRunningMode = keepMode,
             contextWrapper = contextWrapper,
             webView = webView,
             callbacks = sessionCallbacks,
@@ -321,16 +323,20 @@ object BackgroundWebViewPool {
         return session
     }
 
-    fun release(session: RetainedWebSession, keepInBackground: Boolean) {
-        session.keepInBackground = keepInBackground
+    fun release(session: RetainedWebSession, keepRunningMode: SiteKeepRunningMode) {
+        session.keepRunningMode = keepRunningMode
         (session.webView.parent as? ViewGroup)?.removeView(session.webView)
         session.contextWrapper.baseContext = themedWebContext(
             session.contextWrapper.applicationContext,
             currentThemeMode,
             currentIsDarkTheme
         )
-        if (keepInBackground) {
-            WebMediaBridge.detachWebView(session.webView, keepServiceAlive = true)
+        if (keepRunningMode.keepStateOnHome) {
+            val keepAlive = keepRunningMode.keepRunningOnExitOrLock
+            WebMediaBridge.detachWebView(session.webView, keepServiceAlive = keepAlive)
+            if (!keepAlive) {
+                session.webView.onPause()
+            }
             session.callbacks.onShowCustomView = { _, cb -> cb?.onCustomViewHidden() }
             session.callbacks.onHideCustomView = {}
             session.callbacks.onPageLoadedChanged = {}
@@ -342,7 +348,7 @@ object BackgroundWebViewPool {
         }
     }
 
-    fun hasBackgroundSessions(): Boolean = sessions.values.any { it.keepInBackground }
+    fun hasBackgroundSessions(): Boolean = sessions.values.any { it.keepRunningMode.keepRunningOnExitOrLock }
 
     fun isPageLoaded(siteId: String): Boolean = sessions[siteId]?.isPageLoaded == true
 

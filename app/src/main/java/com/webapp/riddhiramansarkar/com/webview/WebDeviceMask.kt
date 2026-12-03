@@ -1,4 +1,4 @@
-package com.webapp.riddhiramansarkar.com.ui.view
+package com.webapp.riddhiramansarkar.com.webview
 
 import android.content.Context
 import android.webkit.WebSettings

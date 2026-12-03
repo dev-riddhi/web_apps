@@ -10,15 +10,16 @@ import com.webapp.riddhiramansarkar.com.model.DeviceMaskProfile
 import com.webapp.riddhiramansarkar.com.model.ImportedCookieEntry
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import com.webapp.riddhiramansarkar.com.model.SiteCookieExporter
+import com.webapp.riddhiramansarkar.com.model.SiteKeepRunningMode
 import com.webapp.riddhiramansarkar.com.model.buildDefaultSites
 import com.webapp.riddhiramansarkar.com.model.computeMissingDefaultSites
 import com.webapp.riddhiramansarkar.com.model.findTargetGridPosition
-import com.webapp.riddhiramansarkar.com.ui.view.WebDeviceMask
+import com.webapp.riddhiramansarkar.com.ui.components.computeFloatingMenuFractions
+import com.webapp.riddhiramansarkar.com.ui.components.mapWindowTapToViewLocal
+import com.webapp.riddhiramansarkar.com.ui.components.resolveFloatingMenuExpandDirection
+import com.webapp.riddhiramansarkar.com.ui.components.resolveFloatingMenuOffsetPx
 import com.webapp.riddhiramansarkar.com.ui.view.buildSlotSiteMap
-import com.webapp.riddhiramansarkar.com.ui.view.computeFloatingMenuFractions
-import com.webapp.riddhiramansarkar.com.ui.view.mapWindowTapToViewLocal
-import com.webapp.riddhiramansarkar.com.ui.view.resolveFloatingMenuExpandDirection
-import com.webapp.riddhiramansarkar.com.ui.view.resolveFloatingMenuOffsetPx
+import com.webapp.riddhiramansarkar.com.webview.WebDeviceMask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -343,5 +344,31 @@ class GridAndSettingsUnitTest {
 
         assertEquals(false to false, resolveFloatingMenuExpandDirection(120f, 200f, 1000f, 2000f))
         assertEquals(true to true, resolveFloatingMenuExpandDirection(900f, 1800f, 1000f, 2000f))
+    }
+
+    @Test
+    fun siteKeepRunningMode_defaultsToKeepStateOnHomeAndMapsLegacyFlag() {
+        assertEquals(SiteKeepRunningMode.KEEP_STATE_ON_HOME, SiteKeepRunningMode.DEFAULT)
+        assertEquals(SiteKeepRunningMode.KEEP_STATE_ON_HOME, SiteKeepRunningMode.fromStorage(null, false))
+        assertEquals(
+            SiteKeepRunningMode.KEEP_RUNNING_ON_EXIT_OR_LOCK,
+            SiteKeepRunningMode.fromStorage(null, legacyKeepInBackground = true)
+        )
+        assertEquals(SiteKeepRunningMode.OFF, SiteKeepRunningMode.fromStorage("off", true))
+        assertFalse(SiteKeepRunningMode.OFF.keepStateOnHome)
+        assertTrue(SiteKeepRunningMode.KEEP_STATE_ON_HOME.keepStateOnHome)
+        assertFalse(SiteKeepRunningMode.KEEP_STATE_ON_HOME.keepRunningOnExitOrLock)
+        assertTrue(SiteKeepRunningMode.KEEP_RUNNING_ON_EXIT_OR_LOCK.keepRunningOnExitOrLock)
+    }
+
+    @Test
+    fun siteCookieDeleter_buildsExpiredHeadersForHostAndParentDomain() {
+        val headers = SiteCookieExporter.buildDeleteCookieHeaders(
+            cookieName = "YSC",
+            parentDomain = "youtube.com",
+            isSecure = true
+        )
+        assertTrue(headers.any { it.contains("YSC=; Path=/;") && it.contains("Max-Age=0") })
+        assertTrue(headers.any { it.contains("Domain=youtube.com") && it.contains("Secure") })
     }
 }

@@ -1,4 +1,4 @@
-package com.webapp.riddhiramansarkar.com.ui.view
+package com.webapp.riddhiramansarkar.com.ui.components
 
 import android.os.SystemClock
 import android.view.InputDevice
@@ -34,7 +34,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,11 +60,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -84,10 +81,10 @@ fun WebViewFloatingMenu(
     canGoBack: Boolean,
     canGoForward: Boolean,
     isRefreshing: Boolean,
-    ramUsageMbFlow: StateFlow<Int>,
-    maxTransparencyPercent: Int = AppSettingsStore.DEFAULT_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT,
-    savedXFraction: Float = AppSettingsStore.DEFAULT_FLOATING_MENU_X_FRACTION,
-    savedYFraction: Float = AppSettingsStore.DEFAULT_FLOATING_MENU_Y_FRACTION,
+    totalAppRamMb: Int,
+    maxTransparencyPercent: Int = 78,
+    savedXFraction: Float = 1f,
+    savedYFraction: Float = 1f,
     onPositionSaved: (xFraction: Float, yFraction: Float) -> Unit = { _, _ -> },
     onExitHome: () -> Unit,
     onBack: () -> Unit,
@@ -114,8 +111,6 @@ fun WebViewFloatingMenu(
     var offsetYPx by remember { mutableFloatStateOf(0f) }
 
     val currentOnPositionSaved by rememberUpdatedState(onPositionSaved)
-    val totalAppRamMb by ramUsageMbFlow.collectAsState()
-    val webViewRamMb = (totalAppRamMb - 32).coerceAtLeast(14)
 
     LaunchedEffect(containerSize, savedXFraction, savedYFraction, navBottomPx, isDragging) {
         if (!isDragging && containerSize.width > 0 && containerSize.height > 0) {
@@ -241,7 +236,7 @@ fun WebViewFloatingMenu(
                                             size = 18.dp
                                         )
                                         Text(
-                                            text = "$webViewRamMb MB",
+                                            text = "$totalAppRamMb MB",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = cardContentColor
@@ -518,22 +513,6 @@ fun WebViewFloatingMenu(
             }
         }
     }
-}
-
-@Composable
-private fun FloatingMenuCard(
-    containerColor: Color,
-    border: BorderStroke,
-    content: @Composable () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = containerColor,
-        border = border,
-        tonalElevation = 4.dp,
-        shadowElevation = 6.dp,
-        content = content
-    )
 }
 
 private fun dispatchPassThroughTap(targetView: View, tapInWindow: Offset) {

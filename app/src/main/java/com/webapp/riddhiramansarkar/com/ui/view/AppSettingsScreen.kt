@@ -4,20 +4,16 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -25,87 +21,51 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
-import com.webapp.riddhiramansarkar.com.model.AppUpdateInfo
 import com.webapp.riddhiramansarkar.com.model.UpdateCheckStatus
 import com.webapp.riddhiramansarkar.com.model.UpdateDownloadProgress
+import com.webapp.riddhiramansarkar.com.ui.components.CreatorSignatureCard
+import com.webapp.riddhiramansarkar.com.ui.components.PageTopBar
+import com.webapp.riddhiramansarkar.com.ui.components.SettingStepperSection
+import com.webapp.riddhiramansarkar.com.viewmodel.settings.AppSettingsViewModel
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSettingsScreen(
+    viewModel: AppSettingsViewModel,
     hasNotificationPermission: Boolean,
-    gridColumns: Int,
-    gridRows: Int,
-    siteIconSizeDp: Int,
-    showRamCardOnHome: Boolean,
-    themeMode: AppThemeMode,
-    floatingMenuMaxTransparencyPercent: Int,
-    currentVersionName: String,
-    updateCheckStatus: UpdateCheckStatus,
-    updateDownloadProgress: UpdateDownloadProgress,
-    onCheckForUpdates: () -> Unit,
-    onDownloadAndInstallUpdate: (AppUpdateInfo) -> Unit,
-    canRequestPackageInstalls: Boolean,
-    onOpenInstallPermissionSettings: () -> Unit,
-    onToggleShowRamCardOnHome: (Boolean) -> Unit,
-    onThemeModeChange: (AppThemeMode) -> Unit,
-    onFloatingMenuMaxTransparencyChange: (Int) -> Unit,
-    onIncreaseGridColumns: () -> Unit,
-    onDecreaseGridColumns: () -> Unit,
-    onIncreaseGridRows: () -> Unit,
-    onDecreaseGridRows: () -> Unit,
-    onIncreaseSiteIconSize: () -> Unit,
-    onDecreaseSiteIconSize: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
+    val uiState by viewModel.uiState.collectAsState()
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.systemBars,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
-            )
-        }
-    ) { paddingValues ->
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues),
-            color = MaterialTheme.colorScheme.background
-        ) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            PageTopBar(title = "Settings")
+
             Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 // Section 1: Appearance & Display
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.padding(16.dp)
@@ -117,7 +77,6 @@ fun AppSettingsScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
 
-                        // Theme Mode
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = "App & WebView Theme",
@@ -128,8 +87,8 @@ fun AppSettingsScreen(
                             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                                 themeModes.forEachIndexed { index, mode ->
                                     SegmentedButton(
-                                        selected = themeMode == mode,
-                                        onClick = { onThemeModeChange(mode) },
+                                        selected = uiState.themeMode == mode,
+                                        onClick = { viewModel.setThemeMode(mode) },
                                         shape = SegmentedButtonDefaults.itemShape(
                                             index = index,
                                             count = themeModes.size
@@ -146,7 +105,6 @@ fun AppSettingsScreen(
                             }
                         }
 
-                        // RAM Card Toggle
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -159,18 +117,17 @@ fun AppSettingsScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Displays live total RAM and per-site background usage on home screen",
+                                    text = "Displays live total RAM usage by the app on home screen",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Switch(
-                                checked = showRamCardOnHome,
-                                onCheckedChange = onToggleShowRamCardOnHome
+                                checked = uiState.showRamCardOnHome,
+                                onCheckedChange = viewModel::setShowRamCardOnHome
                             )
                         }
 
-                        // Floating Menu Max Transparency
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -184,7 +141,7 @@ fun AppSettingsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = "$floatingMenuMaxTransparencyPercent%",
+                                    text = "${uiState.floatingMenuMaxTransparencyPercent}%",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -195,9 +152,10 @@ fun AppSettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            @Suppress("DEPRECATION")
                             Slider(
-                                value = floatingMenuMaxTransparencyPercent.toFloat(),
-                                onValueChange = { onFloatingMenuMaxTransparencyChange(it.roundToInt()) },
+                                value = uiState.floatingMenuMaxTransparencyPercent.toFloat(),
+                                onValueChange = { viewModel.setFloatingMenuMaxTransparencyPercent(it.roundToInt()) },
                                 valueRange = AppSettingsStore.MIN_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT.toFloat()..
                                     AppSettingsStore.MAX_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT.toFloat(),
                                 modifier = Modifier.fillMaxWidth()
@@ -207,9 +165,7 @@ fun AppSettingsScreen(
                 }
 
                 // Section 2: Home Grid Layout
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.padding(16.dp)
@@ -223,37 +179,35 @@ fun AppSettingsScreen(
 
                         SettingStepperSection(
                             title = "Grid Columns",
-                            valueText = "$gridColumns columns",
-                            canDecrease = gridColumns > AppSettingsStore.MIN_GRID_COLUMNS,
-                            canIncrease = gridColumns < AppSettingsStore.MAX_GRID_COLUMNS,
-                            onDecrease = onDecreaseGridColumns,
-                            onIncrease = onIncreaseGridColumns
+                            valueText = "${uiState.gridColumns} columns",
+                            canDecrease = uiState.gridColumns > AppSettingsStore.MIN_GRID_COLUMNS,
+                            canIncrease = uiState.gridColumns < AppSettingsStore.MAX_GRID_COLUMNS,
+                            onDecrease = viewModel::decreaseGridColumns,
+                            onIncrease = viewModel::increaseGridColumns
                         )
 
                         SettingStepperSection(
                             title = "Grid Rows",
-                            valueText = "$gridRows rows",
-                            canDecrease = gridRows > AppSettingsStore.MIN_GRID_ROWS,
-                            canIncrease = gridRows < AppSettingsStore.MAX_GRID_ROWS,
-                            onDecrease = onDecreaseGridRows,
-                            onIncrease = onIncreaseGridRows
+                            valueText = "${uiState.gridRows} rows",
+                            canDecrease = uiState.gridRows > AppSettingsStore.MIN_GRID_ROWS,
+                            canIncrease = uiState.gridRows < AppSettingsStore.MAX_GRID_ROWS,
+                            onDecrease = viewModel::decreaseGridRows,
+                            onIncrease = viewModel::increaseGridRows
                         )
 
                         SettingStepperSection(
                             title = "Website Icon Size",
-                            valueText = "$siteIconSizeDp dp",
-                            canDecrease = siteIconSizeDp > AppSettingsStore.MIN_SITE_ICON_SIZE_DP,
-                            canIncrease = siteIconSizeDp < AppSettingsStore.MAX_SITE_ICON_SIZE_DP,
-                            onDecrease = onDecreaseSiteIconSize,
-                            onIncrease = onIncreaseSiteIconSize
+                            valueText = "${uiState.siteIconSizeDp} dp",
+                            canDecrease = uiState.siteIconSizeDp > AppSettingsStore.MIN_SITE_ICON_SIZE_DP,
+                            canIncrease = uiState.siteIconSizeDp < AppSettingsStore.MAX_SITE_ICON_SIZE_DP,
+                            onDecrease = viewModel::decreaseSiteIconSize,
+                            onIncrease = viewModel::increaseSiteIconSize
                         )
                     }
                 }
 
                 // Section 3: Notifications & Background Controls
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(16.dp)
@@ -282,9 +236,7 @@ fun AppSettingsScreen(
                 }
 
                 // Section 4: App Updates
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(16.dp)
@@ -307,20 +259,26 @@ fun AppSettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "v$currentVersionName",
+                                    text = "v${uiState.currentVersionName}",
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Medium
                                 )
                             }
                             FilledTonalButton(
-                                onClick = onCheckForUpdates,
-                                enabled = updateCheckStatus !is UpdateCheckStatus.Checking
+                                onClick = { viewModel.checkForUpdates(silent = false) },
+                                enabled = uiState.updateCheckStatus !is UpdateCheckStatus.Checking
                             ) {
-                                Text(if (updateCheckStatus is UpdateCheckStatus.Checking) "Checking..." else "Check Updates")
+                                Text(
+                                    if (uiState.updateCheckStatus is UpdateCheckStatus.Checking) {
+                                        "Checking..."
+                                    } else {
+                                        "Check Updates"
+                                    }
+                                )
                             }
                         }
 
-                        when (updateCheckStatus) {
+                        when (val checkStatus = uiState.updateCheckStatus) {
                             is UpdateCheckStatus.UpToDate -> {
                                 Text(
                                     text = "App is up to date.",
@@ -330,13 +288,13 @@ fun AppSettingsScreen(
                             }
                             is UpdateCheckStatus.Error -> {
                                 Text(
-                                    text = updateCheckStatus.message,
+                                    text = checkStatus.message,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error
                                 )
                             }
                             is UpdateCheckStatus.UpdateAvailable -> {
-                                val info = updateCheckStatus.info
+                                val info = checkStatus.info
                                 Surface(
                                     shape = MaterialTheme.shapes.medium,
                                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -367,10 +325,10 @@ fun AppSettingsScreen(
                                             )
                                         }
 
-                                        when (updateDownloadProgress) {
+                                        when (val dlStatus = uiState.updateDownloadProgress) {
                                             is UpdateDownloadProgress.Idle -> {
                                                 Button(
-                                                    onClick = { onDownloadAndInstallUpdate(info) },
+                                                    onClick = { viewModel.downloadAndInstallUpdate(info) },
                                                     modifier = Modifier.fillMaxWidth()
                                                 ) {
                                                     Text("Download & Install Update")
@@ -379,12 +337,12 @@ fun AppSettingsScreen(
                                             is UpdateDownloadProgress.Downloading -> {
                                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                     Text(
-                                                        text = "Downloading update... ${updateDownloadProgress.progressPercent}%",
+                                                        text = "Downloading update... ${dlStatus.progressPercent}%",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                                     )
                                                     LinearProgressIndicator(
-                                                        progress = { updateDownloadProgress.progressPercent / 100f },
+                                                        progress = { dlStatus.progressPercent / 100f },
                                                         modifier = Modifier.fillMaxWidth()
                                                     )
                                                 }
@@ -404,16 +362,21 @@ fun AppSettingsScreen(
                                                         fontWeight = FontWeight.Bold,
                                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                                     )
-                                                    if (!canRequestPackageInstalls) {
+                                                    if (!viewModel.canRequestPackageInstalls()) {
+                                                        Text(
+                                                            text = "Permission is required to install unknown apps. Enable 'Allow from this source' in settings to install updates.",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                        )
                                                         Button(
-                                                            onClick = onOpenInstallPermissionSettings,
+                                                            onClick = viewModel::openInstallPermissionSettings,
                                                             modifier = Modifier.fillMaxWidth()
                                                         ) {
                                                             Text("Allow Install Permission")
                                                         }
                                                     } else {
                                                         Button(
-                                                            onClick = { onDownloadAndInstallUpdate(info) },
+                                                            onClick = { viewModel.downloadAndInstallUpdate(info) },
                                                             modifier = Modifier.fillMaxWidth()
                                                         ) {
                                                             Text("Install Package")
@@ -423,12 +386,12 @@ fun AppSettingsScreen(
                                             }
                                             is UpdateDownloadProgress.Failed -> {
                                                 Text(
-                                                    text = "Error: ${updateDownloadProgress.reason}",
+                                                    text = "Error: ${dlStatus.reason}",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.error
                                                 )
                                                 Button(
-                                                    onClick = { onDownloadAndInstallUpdate(info) },
+                                                    onClick = { viewModel.downloadAndInstallUpdate(info) },
                                                     modifier = Modifier.fillMaxWidth()
                                                 ) {
                                                     Text("Retry Download")
@@ -443,71 +406,7 @@ fun AppSettingsScreen(
                     }
                 }
 
-                // Section 5: Creator Signature
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                    ) {
-                        Text(
-                            text = "Creator Signature",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Riddhi Raman Sarkar",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingStepperSection(
-    title: String,
-    valueText: String,
-    canDecrease: Boolean,
-    canIncrease: Boolean,
-    onDecrease: () -> Unit,
-    onIncrease: () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            FilledTonalButton(
-                onClick = onDecrease,
-                enabled = canDecrease
-            ) {
-                Text("−")
-            }
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f)
-            )
-            FilledTonalButton(
-                onClick = onIncrease,
-                enabled = canIncrease
-            ) {
-                Text("+")
+                CreatorSignatureCard()
             }
         }
     }

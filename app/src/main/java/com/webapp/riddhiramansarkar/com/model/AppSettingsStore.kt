@@ -1,6 +1,10 @@
 package com.webapp.riddhiramansarkar.com.model
 
 import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 
 enum class AppThemeMode(val storageValue: String, val label: String) {
     SYSTEM("system", "System"),
@@ -109,6 +113,14 @@ class AppSettingsStore(context: Context) {
             .putFloat(KEY_FLOATING_MENU_Y_FRACTION, cy)
             .apply()
         return cx to cy
+    }
+
+    fun observeChanges(): Flow<Unit> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            trySend(Unit)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     companion object {

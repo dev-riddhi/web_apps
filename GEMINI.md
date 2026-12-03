@@ -49,18 +49,32 @@ WebApps/
 │       │       ├── media/                            # Media session & background playback
 │       │       │   ├── WebMediaBridge.kt             # JS <-> MediaSession bridge (@JavascriptInterface)
 │       │       │   └── WebMediaPlaybackService.kt    # Foreground service & media notification
-│       │       ├── model/                            # Data layer & persistence
-│       │       │   ├── AppSettingsStore.kt           # SharedPreferences (grid size, theme)
+│       │       ├── model/                            # Single-responsibility data models & stores
+│       │       │   ├── AppSettingsStore.kt           # SharedPreferences store (app_settings_prefs)
 │       │       │   ├── AppUpdateInfo.kt              # Update status & metadata data models
-│       │       │   ├── AppUpdateManager.kt           # GitHub release checker, SHA-256 verifier & installer
-│       │       │   ├── SavedSiteDatabase.kt          # Room DB, Entity & Dao (saved_sites)
-│       │       │   ├── SavedSiteRepository.kt        # Grid slot placement, seeding & favicons
-│       │       │   ├── SiteIconFetcher.kt            # Favicon/touch-icon downloader & PNG encoder
-│       │       │   └── WebTaskLinkedList.kt          # Doubly linked list for active running websites
+│       │       │   ├── AppUpdateManager.kt           # GitHub release HTTPS checker & APK downloader
+│       │       │   ├── DeviceMaskProfile.kt          # Device & CPU architecture enums
+│       │       │   ├── SavedSiteDatabase.kt          # Room DB, Entity & Dao (saved_sites table)
+│       │       │   ├── SavedSiteRepository.kt        # Grid slot placement & repository coordinator
+│       │       │   ├── SiteCookieExporter.kt         # CookieManager export/import/delete store
+│       │       │   ├── SiteIconFetcher.kt            # HTTPS favicon/touch-icon downloader
+│       │       │   ├── SiteIconMemoryCache.kt        # In-memory decoded icon cache
+│       │       │   ├── SiteKeepRunningMode.kt        # Three-state site lifecycle enum
+│       │       │   ├── WebTaskLinkedList.kt          # In-memory doubly linked list for running sites
+│       │       │   └── WebTaskRegistry.kt            # Shared observable registry over WebTaskLinkedList
+│       │       ├── viewmodel/                        # Screen-scoped ViewModels (outside ui/)
+│       │       │   ├── home/                         # HomeGridViewModel & HomeGridUiState
+│       │       │   ├── addsite/                      # AddWebsiteViewModel & AddWebsiteUiState
+│       │       │   ├── tasks/                        # RunningTasksViewModel & RunningTasksUiState
+│       │       │   ├── settings/                     # AppSettingsViewModel & AppSettingsUiState
+│       │       │   └── webview/                      # WebViewScreenViewModel & WebViewScreenUiState
+│       │       ├── webview/                          # WebView pool & device masking engine
+│       │       │   ├── BackgroundWebViewPool.kt      # Pooled WebView lifecycle manager
+│       │       │   └── WebDeviceMask.kt              # User-Agent, Client Hints & navigator mask
 │       │       └── ui/                               # Presentation layer
 │       │           ├── theme/                        # Material 3 Expressive theme, colors, typography
-│       │           ├── view/                         # Composable views (Grid, WebView, Dialogs, AppSettingsScreen, RunningTasksScreen, AddWebsiteScreen)
-│       │           └── viewmodel/                    # WebAppsViewModel & WebAppsUiState
+│       │           ├── components/                   # Pure UI sub-components (1 component per file; NO ViewModel/data calls)
+│       │           └── view/                         # Pages/Screens ONLY (1 screen per file; only layer calling ViewModels/data)
 │       ├── test/                                     # JVM unit tests
 │       └── androidTest/                              # Instrumented Android tests
 └── rust-adblock-jni/
@@ -72,6 +86,18 @@ WebApps/
 ---
 
 ## 3. Core Technical Conventions & Rules
+
+### 0. Layering, UI Components & ViewModel Separation Rules
+- **Screens vs Components:**
+  - `ui/view/` must contain **only page/screen composables** (1 screen/page per file).
+  - `ui/components/` holds all sub-part / reusable UI composables extracted from screens (**1 component per file**). If a screen contains multiple UI sub-components, extract each one into its own file in `ui/components/`.
+  - **Strict Pure-UI Rule for `ui/components/`:** Composables in `ui/components/` must **never** call `ViewModel`s, repositories, database DAOs, or data/utility functions directly. Pass all display values and event callbacks from the parent screen/page in `ui/view/`.
+  - Only screens/pages in `ui/view/` (and `MainActivity`) may read state from `ViewModel`s or trigger data/utility calls.
+- **ViewModels (`viewmodel/` outside `ui/`):**
+  - The `viewmodel/` package lives at `com.webapp.riddhiramansarkar.com.viewmodel` (**outside** `ui/`), grouped into subfolders by screen/page (e.g., `viewmodel/home/`, `viewmodel/addsite/`, `viewmodel/tasks/`, `viewmodel/settings/`, `viewmodel/webview/`).
+  - **Never share the same `ViewModel` across different screens/pages.** Each screen/page owns its own dedicated `ViewModel` + UI state file.
+- **Models (`model/`):**
+  - Each model file corresponds to a **single** Room DB table/DAO (`SavedSiteDatabase.kt`), a **single** in-memory data structure/cache (`WebTaskLinkedList.kt`, `SiteIconMemoryCache.kt`), a **single** preferences store (`AppSettingsStore.kt`), or a **specific** HTTPS network operation (`SiteIconFetcher.kt`, `AppUpdateManager.kt`).
 
 ### A. Fullscreen WebView Screen (`FullscreenWebViewScreen.kt`)
 - WebView is rendered **full edge-to-edge** without top camera cutout bars or top padding.

@@ -18,7 +18,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -26,34 +35,53 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.webapp.riddhiramansarkar.com.adblock.WebPageThemeBridge
 import com.webapp.riddhiramansarkar.com.adblock.WebRequestBlocker
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
+import com.webapp.riddhiramansarkar.com.model.AppRamMonitor
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.CookieExportResult
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
-import com.webapp.riddhiramansarkar.com.model.SiteCookieExporter
 import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
+import com.webapp.riddhiramansarkar.com.ui.components.GearIcon
+import com.webapp.riddhiramansarkar.com.ui.components.HomeIconButton
+import com.webapp.riddhiramansarkar.com.ui.components.PlusIcon
+import com.webapp.riddhiramansarkar.com.ui.components.SystemBarsFullscreenEffect
+import com.webapp.riddhiramansarkar.com.ui.components.TasksWindowIcon
 import com.webapp.riddhiramansarkar.com.ui.theme.WebAppsTheme
-import com.webapp.riddhiramansarkar.com.ui.view.BackgroundWebViewPool
+import com.webapp.riddhiramansarkar.com.ui.view.AddWebsiteScreen
+import com.webapp.riddhiramansarkar.com.ui.view.AppSettingsScreen
 import com.webapp.riddhiramansarkar.com.ui.view.FullscreenWebViewScreen
+import com.webapp.riddhiramansarkar.com.ui.view.RunningTasksScreen
 import com.webapp.riddhiramansarkar.com.ui.view.SavedSitesGridScreen
-import com.webapp.riddhiramansarkar.com.ui.view.SystemBarsFullscreenEffect
-import com.webapp.riddhiramansarkar.com.ui.view.WebsiteEditorDialog
-import com.webapp.riddhiramansarkar.com.ui.view.WebsiteSettingsDialog
-import com.webapp.riddhiramansarkar.com.ui.viewmodel.WebAppsViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import com.webapp.riddhiramansarkar.com.viewmodel.addsite.AddWebsiteViewModel
+import com.webapp.riddhiramansarkar.com.viewmodel.home.HomeGridViewModel
+import com.webapp.riddhiramansarkar.com.viewmodel.settings.AppSettingsViewModel
+import com.webapp.riddhiramansarkar.com.viewmodel.tasks.RunningTasksViewModel
+import com.webapp.riddhiramansarkar.com.viewmodel.webview.WebViewScreenViewModel
+import com.webapp.riddhiramansarkar.com.webview.BackgroundWebViewPool
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+
+private enum class HomeNavigationTab {
+    HOME,
+    TASKS,
+    ADD,
+    SETTINGS
+}
 
 class MainActivity : ComponentActivity() {
 
-    private val viewModel: WebAppsViewModel by viewModels()
+    private val homeViewModel: HomeGridViewModel by viewModels()
+    private val tasksViewModel: RunningTasksViewModel by viewModels()
+    private val addWebsiteViewModel: AddWebsiteViewModel by viewModels()
+    private val settingsViewModel: AppSettingsViewModel by viewModels()
+    private val webViewModel: WebViewScreenViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,16 +93,16 @@ class MainActivity : ComponentActivity() {
                 override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
                     return WebRequestBlocker.intercept(
                         request = request,
-                        activePageUrl = viewModel.activePageUrl,
-                        adBlockEnabled = viewModel.activeAdBlockEnabled
+                        activePageUrl = webViewModel.activePageUrl,
+                        adBlockEnabled = webViewModel.activeAdBlockEnabled
                     )
                 }
             }
         )
 
         setContent {
-            val uiState by viewModel.uiState.collectAsState()
-            val themeMode = uiState.themeMode
+            val settingsState by settingsViewModel.uiState.collectAsState()
+            val themeMode = settingsState.themeMode
             val systemDark = isSystemInDarkTheme()
             val resolvedDarkTheme = when (themeMode) {
                 AppThemeMode.SYSTEM -> systemDark
@@ -83,7 +111,11 @@ class MainActivity : ComponentActivity() {
             }
             WebAppsTheme(darkTheme = resolvedDarkTheme) {
                 WebAppsRoot(
-                    viewModel = viewModel,
+                    homeViewModel = homeViewModel,
+                    tasksViewModel = tasksViewModel,
+                    addWebsiteViewModel = addWebsiteViewModel,
+                    settingsViewModel = settingsViewModel,
+                    webViewModel = webViewModel,
                     resolvedDarkTheme = resolvedDarkTheme
                 )
             }
@@ -92,11 +124,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        viewModel.setForegroundActive(true)
+        AppRamMonitor.setForegroundActive(true)
     }
 
     override fun onStop() {
-        viewModel.setForegroundActive(false)
+        AppRamMonitor.setForegroundActive(false)
         super.onStop()
     }
 
@@ -118,12 +150,20 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun WebAppsRoot(
-    viewModel: WebAppsViewModel,
+    homeViewModel: HomeGridViewModel,
+    tasksViewModel: RunningTasksViewModel,
+    addWebsiteViewModel: AddWebsiteViewModel,
+    settingsViewModel: AppSettingsViewModel,
+    webViewModel: WebViewScreenViewModel,
     resolvedDarkTheme: Boolean
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val uiState by viewModel.uiState.collectAsState()
+    val settingsState by settingsViewModel.uiState.collectAsState()
+    val webUiState by webViewModel.uiState.collectAsState()
+    val tasksUiState by tasksViewModel.uiState.collectAsState()
+
+    var selectedTab by rememberSaveable { mutableStateOf(HomeNavigationTab.HOME) }
     var askedPermissionForCurrentPlayback by remember { mutableStateOf(false) }
     var hasNotificationPermission by remember {
         mutableStateOf(WebMediaBridge.hasNotificationPermission(context))
@@ -139,9 +179,7 @@ private fun WebAppsRoot(
         pendingCookieExport = null
         if (destinationUri != null && exportResult != null) {
             coroutineScope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    SiteCookieExporter.writeJsonToUri(context, destinationUri, exportResult.jsonContent)
-                }
+                val ok = homeViewModel.writeCookieExportToUri(destinationUri, exportResult.jsonContent)
                 val message = if (ok) {
                     "Exported ${exportResult.cookieCount} cookies to ${exportResult.fileName}"
                 } else {
@@ -159,12 +197,7 @@ private fun WebAppsRoot(
         pendingCookieImportSite = null
         if (sourceUri != null && targetSite != null) {
             coroutineScope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    SiteCookieExporter.importSiteCookiesFromUri(context, sourceUri, targetSite)
-                }
-                if (result.errorMessage == null && result.importedCount > 0) {
-                    BackgroundWebViewPool.destroy(targetSite.id)
-                }
+                val result = homeViewModel.importCookiesFromUri(sourceUri, targetSite)
                 val message = result.errorMessage
                     ?: "Imported ${result.importedCount} cookies for ${targetSite.name}"
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -172,10 +205,10 @@ private fun WebAppsRoot(
         }
     }
 
-    LaunchedEffect(uiState.themeMode, resolvedDarkTheme, webBgColor) {
+    LaunchedEffect(settingsState.themeMode, resolvedDarkTheme, webBgColor) {
         BackgroundWebViewPool.updateThemeForAllSessions(
             context = context,
-            themeMode = uiState.themeMode,
+            themeMode = settingsState.themeMode,
             isDarkTheme = resolvedDarkTheme,
             webBgColor = webBgColor
         )
@@ -191,9 +224,9 @@ private fun WebAppsRoot(
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !WebMediaBridge.hasNotificationPermission(context) &&
-            !viewModel.hasRequestedInitialNotificationPermission()
+            !settingsViewModel.hasRequestedInitialNotificationPermission()
         ) {
-            viewModel.markInitialNotificationPermissionRequested()
+            settingsViewModel.markInitialNotificationPermissionRequested()
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
@@ -204,17 +237,17 @@ private fun WebAppsRoot(
             !askedPermissionForCurrentPlayback
         ) {
             askedPermissionForCurrentPlayback = true
-            viewModel.markInitialNotificationPermissionRequested()
+            settingsViewModel.markInitialNotificationPermissionRequested()
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
-    val activeSite = uiState.selectedSite
+    val activeSite = webUiState.selectedSite
     val resolvedCameraBgArgb = if (activeSite != null) {
         WebPageThemeBridge.resolveCameraAreaColorArgb(
             siteUrl = activeSite.url,
-            activePageUrl = viewModel.activePageUrl,
-            pageThemeColorArgb = uiState.pageThemeColorArgb,
+            activePageUrl = webViewModel.activePageUrl,
+            pageThemeColorArgb = webUiState.pageThemeColorArgb,
             isDarkTheme = resolvedDarkTheme,
             fallbackArgb = webBgColor
         )
@@ -232,128 +265,168 @@ private fun WebAppsRoot(
     )
 
     if (activeSite == null) {
-        BackHandler(enabled = BackgroundWebViewPool.hasBackgroundSessions()) {
+        BackHandler(enabled = selectedTab == HomeNavigationTab.HOME && BackgroundWebViewPool.hasBackgroundSessions()) {
             (context as? Activity)?.moveTaskToBack(true)
         }
 
-        SavedSitesGridScreen(
-            sites = uiState.sites,
-            gridColumns = uiState.gridColumns,
-            gridRows = uiState.gridRows,
-            siteIconSizeDp = uiState.siteIconSizeDp,
-            draggingId = uiState.draggingId,
-            menuSiteId = uiState.menuSiteId,
-            ramUsageMbFlow = viewModel.ramUsageMb,
-            runningTasks = uiState.runningTasks,
-            showRamCardOnHome = uiState.showRamCardOnHome,
-            hasNotificationPermission = hasNotificationPermission,
-            themeMode = uiState.themeMode,
-            floatingMenuMaxTransparencyPercent = uiState.floatingMenuMaxTransparencyPercent,
-            currentVersionName = uiState.currentVersionName,
-            updateCheckStatus = uiState.updateCheckStatus,
-            updateDownloadProgress = uiState.updateDownloadProgress,
-            isSavingSite = uiState.isSavingSite,
-            canRequestPackageInstalls = viewModel.canRequestPackageInstalls(),
-            onOpenInstallPermissionSettings = viewModel::openInstallPermissionSettings,
-            onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },
-            onDownloadAndInstallUpdate = { info -> viewModel.downloadAndInstallUpdate(info) },
-            onToggleShowRamCardOnHome = viewModel::setShowRamCardOnHome,
-            onThemeModeChange = viewModel::setThemeMode,
-            onFloatingMenuMaxTransparencyChange = viewModel::setFloatingMenuMaxTransparencyPercent,
-            onIncreaseGridColumns = viewModel::increaseGridColumns,
-            onDecreaseGridColumns = viewModel::decreaseGridColumns,
-            onIncreaseGridRows = viewModel::increaseGridRows,
-            onDecreaseGridRows = viewModel::decreaseGridRows,
-            onIncreaseSiteIconSize = viewModel::increaseSiteIconSize,
-            onDecreaseSiteIconSize = viewModel::decreaseSiteIconSize,
-            onRequestNotificationPermission = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            },
-            onOpenTask = viewModel::openTaskFromOverlay,
-            onCloseTask = viewModel::closeRunningTask,
-            onCloseAllTasks = viewModel::closeAllRunningTasks,
-            onSaveNewSite = viewModel::saveNewSite,
-            onDismissMenu = viewModel::dismissSiteMenu,
-            onOpenMenu = viewModel::openSiteMenu,
-            onStartDragging = viewModel::startDragging,
-            onFinishDragging = viewModel::finishDragging,
-            onEmptySlotClick = { },
-            onSiteClick = { site ->
-                askedPermissionForCurrentPlayback = false
-                viewModel.openSite(site)
-            },
-            onEditSite = viewModel::openEditDialog,
-            onDeleteSite = viewModel::deleteSite,
-            onSiteSettings = viewModel::openSiteSettings,
-            onMoveOrSwapSlot = viewModel::moveOrSwapSite
-        )
+        Scaffold(
+            bottomBar = {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    NavigationBarItem(
+                        selected = selectedTab == HomeNavigationTab.HOME,
+                        onClick = { selectedTab = HomeNavigationTab.HOME },
+                        icon = {
+                            HomeIconButton(
+                                tint = if (selectedTab == HomeNavigationTab.HOME) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                description = "Home Grid",
+                                onClick = { selectedTab = HomeNavigationTab.HOME }
+                            )
+                        },
+                        label = { Text("Home") }
+                    )
 
-        val editingSite = uiState.editingSite
-        if (editingSite != null) {
-            WebsiteEditorDialog(
-                title = "Edit Website",
-                initialName = editingSite.name,
-                initialUrl = editingSite.url,
-                isSaving = uiState.isSavingSite,
-                onDismiss = viewModel::dismissEditDialog,
-                onSave = { name, url -> viewModel.saveEditedSite(editingSite, name, url) }
-            )
-        }
+                    NavigationBarItem(
+                        selected = selectedTab == HomeNavigationTab.TASKS,
+                        onClick = { selectedTab = HomeNavigationTab.TASKS },
+                        icon = {
+                            BadgedBox(
+                                badge = {
+                                    if (tasksUiState.tasks.isNotEmpty()) {
+                                        Badge { Text("${tasksUiState.tasks.size}") }
+                                    }
+                                }
+                            ) {
+                                TasksWindowIcon(
+                                    tint = if (selectedTab == HomeNavigationTab.TASKS) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    size = 20.dp
+                                )
+                            }
+                        },
+                        label = { Text("Tasks") }
+                    )
 
-        val settingsSite = uiState.settingsSite
-        if (settingsSite != null) {
-            WebsiteSettingsDialog(
-                site = settingsSite,
-                onDismiss = viewModel::dismissSiteSettings,
-                onExportCookies = {
-                    val result = SiteCookieExporter.exportSiteCookies(settingsSite)
-                    pendingCookieExport = result
-                    exportCookiesLauncher.launch(result.fileName)
-                },
-                onImportCookies = {
-                    pendingCookieImportSite = settingsSite
-                    importCookiesLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                },
-                onSave = { adBlock, js, keepInBackground, deviceProfile, cpuArch ->
-                    if (keepInBackground &&
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        !WebMediaBridge.hasNotificationPermission(context)
-                    ) {
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    viewModel.saveSiteSettings(
-                        siteId = settingsSite.id,
-                        adBlockEnabled = adBlock,
-                        javaScriptEnabled = js,
-                        keepRunningInBackground = keepInBackground,
-                        deviceMaskProfile = deviceProfile,
-                        deviceCpuArch = cpuArch
+                    NavigationBarItem(
+                        selected = selectedTab == HomeNavigationTab.ADD,
+                        onClick = { selectedTab = HomeNavigationTab.ADD },
+                        icon = {
+                            PlusIcon(
+                                tint = if (selectedTab == HomeNavigationTab.ADD) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                size = 22.dp
+                            )
+                        },
+                        label = { Text("Add") }
+                    )
+
+                    NavigationBarItem(
+                        selected = selectedTab == HomeNavigationTab.SETTINGS,
+                        onClick = { selectedTab = HomeNavigationTab.SETTINGS },
+                        icon = {
+                            GearIcon(
+                                tint = if (selectedTab == HomeNavigationTab.SETTINGS) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                size = 20.dp
+                            )
+                        },
+                        label = { Text("Settings") }
                     )
                 }
-            )
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                when (selectedTab) {
+                    HomeNavigationTab.HOME -> {
+                        SavedSitesGridScreen(
+                            viewModel = homeViewModel,
+                            onSiteClick = { site ->
+                                askedPermissionForCurrentPlayback = false
+                                webViewModel.openSite(site)
+                            },
+                            onExportCookies = { site ->
+                                val result = homeViewModel.prepareCookieExport(site)
+                                pendingCookieExport = result
+                                exportCookiesLauncher.launch(result.fileName)
+                            },
+                            onImportCookies = { site ->
+                                pendingCookieImportSite = site
+                                importCookiesLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            onDeleteCookies = { site ->
+                                val result = homeViewModel.deleteCookiesForSite(site)
+                                val message = if (result.deletedCount > 0) {
+                                    "Deleted ${result.deletedCount} cookies for ${site.name}"
+                                } else {
+                                    "No cookies found for ${site.name}"
+                                }
+                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            },
+                            onEnsureBackgroundNotificationPermission = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    !WebMediaBridge.hasNotificationPermission(context)
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
+                        )
+                    }
+                    HomeNavigationTab.TASKS -> {
+                        RunningTasksScreen(
+                            viewModel = tasksViewModel,
+                            onOpenTask = { siteId ->
+                                askedPermissionForCurrentPlayback = false
+                                webViewModel.openSiteById(siteId)
+                            },
+                            onBackToHome = { selectedTab = HomeNavigationTab.HOME }
+                        )
+                    }
+                    HomeNavigationTab.ADD -> {
+                        AddWebsiteScreen(
+                            viewModel = addWebsiteViewModel,
+                            onBackToHome = { selectedTab = HomeNavigationTab.HOME }
+                        )
+                    }
+                    HomeNavigationTab.SETTINGS -> {
+                        AppSettingsScreen(
+                            viewModel = settingsViewModel,
+                            hasNotificationPermission = hasNotificationPermission,
+                            onRequestNotificationPermission = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
+                            onDismiss = { selectedTab = HomeNavigationTab.HOME }
+                        )
+                    }
+                }
+            }
         }
     } else {
         FullscreenWebViewScreen(
             site = activeSite,
-            themeMode = uiState.themeMode,
+            viewModel = webViewModel,
+            themeMode = settingsState.themeMode,
             isDarkTheme = resolvedDarkTheme,
-            canGoBack = uiState.canGoBack,
-            canGoForward = uiState.canGoForward,
-            ramUsageMbFlow = viewModel.ramUsageMb,
-            pageThemeColorArgb = uiState.pageThemeColorArgb,
-            floatingMenuMaxTransparencyPercent = uiState.floatingMenuMaxTransparencyPercent,
-            floatingMenuXFraction = uiState.floatingMenuXFraction,
-            floatingMenuYFraction = uiState.floatingMenuYFraction,
-            onFloatingMenuPositionSaved = viewModel::saveFloatingMenuPosition,
-            getActivePageUrl = { viewModel.activePageUrl },
-            onActivePageUrlChanged = viewModel::onPageUrlChanged,
-            onNavigationStateChanged = viewModel::onNavigationStateChanged,
-            onPageThemeColorChanged = viewModel::onPageThemeColorChanged,
-            onNeedNotificationPermission = { requestNotificationPermissionIfNeeded() },
-            onIconReceived = viewModel::onWebIconReceived,
-            onExitWebView = viewModel::exitWebView
+            onNeedNotificationPermission = { requestNotificationPermissionIfNeeded() }
         )
     }
 }

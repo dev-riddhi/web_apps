@@ -34,6 +34,10 @@ data class CookieImportResult(
     val errorMessage: String? = null
 )
 
+data class CookieDeleteResult(
+    val deletedCount: Int
+)
+
 /**
  * Extracts site cookies (including `HttpOnly` cookies exposed by Android [CookieManager])
  * and serializes them into formatted JSON for user-initiated export.
@@ -132,6 +136,53 @@ object SiteCookieExporter {
         }
         runCatching { cookieManager.flush() }
         return CookieImportResult(applied)
+    }
+
+    fun deleteSiteCookies(site: SavedSiteEntity): CookieDeleteResult {
+        val cookieManager = CookieManager.getInstance()
+        runCatching { cookieManager.flush() }
+
+        val candidateUrls = buildCandidateCookieUrls(site.url)
+        val deletedNames = LinkedHashSet<String>()
+
+        for (candidateUrl in candidateUrls) {
+            val rawHeader = runCatching { cookieManager.getCookie(candidateUrl) }.getOrNull()
+            if (rawHeader.isNullOrBlank()) continue
+            val parsedUri = runCatching { URI(candidateUrl) }.getOrNull()
+            val host = parsedUri?.host?.lowercase().orEmpty()
+            val strippedHost = host.removePrefix("m.").removePrefix("www.")
+            val isSecure = candidateUrl.startsWith("https://", ignoreCase = true)
+
+            for ((name, _) in parseCookieHeader(rawHeader)) {
+                deletedNames.add(name)
+                for (expiredHeader in buildDeleteCookieHeaders(name, strippedHost, isSecure)) {
+                    runCatching { cookieManager.setCookie(candidateUrl, expiredHeader) }
+                }
+            }
+        }
+        runCatching { cookieManager.flush() }
+        return CookieDeleteResult(deletedNames.size)
+    }
+
+    internal fun buildDeleteCookieHeaders(
+        cookieName: String,
+        parentDomain: String,
+        isSecure: Boolean
+    ): List<String> {
+        val expiry = "Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0"
+        val headers = mutableListOf(
+            "$cookieName=; Path=/; $expiry"
+        )
+        if (isSecure) {
+            headers.add("$cookieName=; Path=/; Secure; $expiry")
+        }
+        if (parentDomain.isNotBlank()) {
+            headers.add("$cookieName=; Path=/; Domain=$parentDomain; $expiry")
+            if (isSecure) {
+                headers.add("$cookieName=; Path=/; Domain=$parentDomain; Secure; $expiry")
+            }
+        }
+        return headers
     }
 
     internal fun buildSetCookieHeader(entry: ImportedCookieEntry, cleanDomain: String): String {

@@ -96,7 +96,7 @@ class SavedSiteRepository(private val context: Context) {
         siteId: String,
         adBlockEnabled: Boolean,
         javaScriptEnabled: Boolean,
-        keepRunningInBackground: Boolean,
+        keepRunningMode: SiteKeepRunningMode,
         deviceMaskProfile: String,
         deviceCpuArch: String
     ) = withContext(Dispatchers.IO) {
@@ -104,7 +104,8 @@ class SavedSiteRepository(private val context: Context) {
             id = siteId,
             adBlockEnabled = adBlockEnabled,
             javaScriptEnabled = javaScriptEnabled,
-            keepRunningInBackground = keepRunningInBackground,
+            keepRunningInBackground = keepRunningMode.keepRunningOnExitOrLock,
+            keepRunningMode = keepRunningMode.storageValue,
             deviceMaskProfile = deviceMaskProfile,
             deviceCpuArch = deviceCpuArch
         )

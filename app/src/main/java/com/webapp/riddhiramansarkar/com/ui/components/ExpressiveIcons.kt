@@ -1,4 +1,4 @@
-package com.webapp.riddhiramansarkar.com.ui.view
+package com.webapp.riddhiramansarkar.com.ui.components
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode

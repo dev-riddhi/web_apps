@@ -29,9 +29,13 @@ data class SavedSiteEntity(
     val adBlockEnabled: Boolean = true,
     val javaScriptEnabled: Boolean = true,
     val keepRunningInBackground: Boolean = false,
+    val keepRunningMode: String = SiteKeepRunningMode.DEFAULT.storageValue,
     val deviceMaskProfile: String = DeviceMaskProfile.DEFAULT.storageValue,
     val deviceCpuArch: String = DeviceCpuArch.DEFAULT.storageValue
 ) {
+    val resolvedKeepRunningMode: SiteKeepRunningMode
+        get() = SiteKeepRunningMode.fromStorage(keepRunningMode, keepRunningInBackground)
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is SavedSiteEntity) return false
@@ -45,6 +49,7 @@ data class SavedSiteEntity(
             adBlockEnabled == other.adBlockEnabled &&
             javaScriptEnabled == other.javaScriptEnabled &&
             keepRunningInBackground == other.keepRunningInBackground &&
+            keepRunningMode == other.keepRunningMode &&
             deviceMaskProfile == other.deviceMaskProfile &&
             deviceCpuArch == other.deviceCpuArch
     }
@@ -60,6 +65,7 @@ data class SavedSiteEntity(
         result = 31 * result + adBlockEnabled.hashCode()
         result = 31 * result + javaScriptEnabled.hashCode()
         result = 31 * result + keepRunningInBackground.hashCode()
+        result = 31 * result + keepRunningMode.hashCode()
         result = 31 * result + deviceMaskProfile.hashCode()
         result = 31 * result + deviceCpuArch.hashCode()
         return result
@@ -112,6 +118,7 @@ interface SavedSiteDao {
         "UPDATE saved_sites SET adBlockEnabled = :adBlockEnabled, " +
             "javaScriptEnabled = :javaScriptEnabled, " +
             "keepRunningInBackground = :keepRunningInBackground, " +
+            "keepRunningMode = :keepRunningMode, " +
             "deviceMaskProfile = :deviceMaskProfile, " +
             "deviceCpuArch = :deviceCpuArch WHERE id = :id"
     )
@@ -120,6 +127,7 @@ interface SavedSiteDao {
         adBlockEnabled: Boolean,
         javaScriptEnabled: Boolean,
         keepRunningInBackground: Boolean,
+        keepRunningMode: String,
         deviceMaskProfile: String,
         deviceCpuArch: String
     )
@@ -141,7 +149,7 @@ interface SavedSiteDao {
     }
 }
 
-@Database(entities = [SavedSiteEntity::class], version = 5, exportSchema = false)
+@Database(entities = [SavedSiteEntity::class], version = 6, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun savedSiteDao(): SavedSiteDao
 
@@ -182,6 +190,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE saved_sites ADD COLUMN keepRunningMode TEXT NOT NULL DEFAULT 'keep_state_on_home'"
+                )
+                db.execSQL(
+                    "UPDATE saved_sites SET keepRunningMode = 'keep_running_exit_lock' WHERE keepRunningInBackground = 1"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -189,7 +208,13 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "webapps.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6
+                    )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

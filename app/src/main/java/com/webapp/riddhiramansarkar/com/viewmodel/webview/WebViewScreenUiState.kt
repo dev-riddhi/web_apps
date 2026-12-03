@@ -1,0 +1,14 @@
+package com.webapp.riddhiramansarkar.com.viewmodel.webview
+
+import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
+import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
+
+data class WebViewScreenUiState(
+    val selectedSite: SavedSiteEntity? = null,
+    val canGoBack: Boolean = false,
+    val canGoForward: Boolean = false,
+    val pageThemeColorArgb: Int? = null,
+    val floatingMenuMaxTransparencyPercent: Int = AppSettingsStore.DEFAULT_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT,
+    val floatingMenuXFraction: Float = AppSettingsStore.DEFAULT_FLOATING_MENU_X_FRACTION,
+    val floatingMenuYFraction: Float = AppSettingsStore.DEFAULT_FLOATING_MENU_Y_FRACTION
+)

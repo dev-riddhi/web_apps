@@ -18,7 +18,7 @@ import android.support.v4.media.session.PlaybackStateCompat
 import androidx.core.app.NotificationCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import com.webapp.riddhiramansarkar.com.MainActivity
-import com.webapp.riddhiramansarkar.com.ui.view.BackgroundWebViewPool
+import com.webapp.riddhiramansarkar.com.webview.BackgroundWebViewPool
 
 class WebMediaPlaybackService : Service() {
 
