@@ -128,15 +128,12 @@ WebApps/
   - **Close All Button:** A prominent **Close All Tabs** button with a cross icon at the bottom destroys all active sessions in one tap.
 
 ### E. Local Release Build & GitHub Release Workflow (`github_release.ps1` / `release.sh`)
-- **Version Bump Rule:** Every time the user asks to push code to GitHub, **always increment the app version by `+1`** (`versionCode` + 1 and `versionName` minor step, e.g., `1.2` -> `1.3`) in `app/build.gradle.kts` (and fallback defaults in `WebAppsUiState.kt` / `WebAppsViewModel.kt`) before building, releasing, and pushing.
-- Local release builds are created locally on developer machine and published via GitHub CLI (`gh`).
-- **Workflow:**
-  1. Run `.\github_release.ps1` (or `./release.sh`).
-  2. Parses `versionCode` and `versionName` from `app/build.gradle.kts`.
-  3. Builds signed release APK locally at `app/build/outputs/apk/release/app-release.apk`.
-  4. Automatically computes the SHA-256 checksum.
-  5. Generates `update.json` containing `applicationId`, `versionCode`, `versionName`, `sha256`, `downloadUrl`, and `releaseNotes`.
-  6. Uses `gh release create v$versionName` (or `gh release upload`) to publish the release with assets to `dev-riddhi/web_apps`.
+- **Release vs. Code Push Rule:**
+  - **Regular Code Push:** When requested to push code only, push git commits to GitHub without version bumping or publishing a release.
+  - **App Release Push:** When requested to **push an app release** (or publish a release):
+    1. **Version Bump:** Increment the app version by `+1` (`versionCode` + 1 and `versionName` minor step, e.g., `1.3` -> `1.4`) in `app/build.gradle.kts` and fallback defaults in `AppSettingsUiState.kt` / `AppSettingsViewModel.kt`.
+    2. **Publish App Release First:** Run `.\github_release.ps1` (or `./release.sh`) to build signed release APK (`app-release.apk`), calculate SHA-256 checksum, generate `update.json`, and publish the release asset to GitHub Releases using `gh release create`.
+    3. **Push Code Second:** Stage, commit, and push all updated code files, `app/build.gradle.kts`, and `update.json` to the git repository on GitHub (`origin/main`).
 
 ### F. In-App GitHub Update System (`AppUpdateManager.kt`)
 - Checks GitHub Releases public API (`https://api.github.com/repos/dev-riddhi/web_apps/releases/latest`).
