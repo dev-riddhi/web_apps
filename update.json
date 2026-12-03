@@ -1,8 +1,8 @@
 ﻿{
     "applicationId":  "com.webapp.riddhiramansarkar.com",
-    "versionCode":  7,
-    "versionName":  "1.6",
-    "sha256":  "14ec954c222be2b00c45e383d491e9397c9146067eb390b00fccfeee3b273cf9",
-    "downloadUrl":  "https://github.com/dev-riddhi/web_apps/releases/download/v1.6/app-release.apk",
-    "releaseNotes":  "Release v1.6 - What\u0027s New \u0026 Changed:\r\n- Media \u0026 YouTube Music Fix: Improved YouTube Music track/artist/artwork extraction for iQOO \u0026 Android media notifications, and eliminated lock/unlock audio jitter by removing 1Hz foreground service restarts and deduplicating redundant WebView visibility/focus events.\r\n- Hidden Sites \u0026 Biometric Security: Added biometric-gated Hidden Sites tab \u0026 page, Security settings (Fingerprint/Face toggles, regex URL duplicate restriction), per-site Lock/Hide options, and Settings toggle for the Hidden nav tab.\r\n- Full Site Data Backup: Export, import, and delete Cookies (including HttpOnly), localStorage, and sessionStorage per site or for all sites in Settings.\r\n- Lifecycle \u0026 Android 16 Fixes: Per-WebView Activity lifecycle filtering, unified page top bars, minimal Tasks cards, per-permission Settings buttons, and Android 13-16 FragmentActivity permission launcher fix."
+    "versionCode":  6,
+    "versionName":  "1.5",
+    "sha256":  "9c704a28bf3cdaf6fa99fd4282eed4a21bacc7661eeec36c34f0facf3340eef4",
+    "downloadUrl":  "https://github.com/dev-riddhi/web_apps/releases/download/v1.5/app-release.apk",
+    "releaseNotes":  "Release v1.5 - What\u0027s New \u0026 Changed:\r\n- Media \u0026 YouTube Music Fix: Improved YouTube Music track/artist/artwork extraction for iQOO \u0026 Android media notifications, and eliminated lock/unlock audio jitter by removing 1Hz foreground service restarts and deduplicating redundant WebView visibility/focus events.\r\n- Hidden Sites \u0026 Biometric Security: Added biometric-gated Hidden Sites tab \u0026 page, Security settings (Fingerprint/Face toggles, regex URL duplicate restriction), per-site Lock/Hide options, and Settings toggle for the Hidden nav tab.\r\n- Full Site Data Backup: Export, import, and delete Cookies (including HttpOnly), localStorage, and sessionStorage per site or for all sites in Settings.\r\n- Lifecycle \u0026 Android 16 Fixes: Per-WebView Activity lifecycle filtering, unified page top bars, minimal Tasks cards, per-permission Settings buttons, and Android 13-16 FragmentActivity permission launcher fix."
 }

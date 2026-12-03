@@ -260,7 +260,7 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
                 @Suppress("DEPRECATION")
                 application.packageManager.getPackageInfo(application.packageName, 0)
             }
-            val vName = packageInfo.versionName ?: "1.6"
+            val vName = packageInfo.versionName ?: "1.5"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 packageInfo.longVersionCode.toInt()
             } else {
@@ -268,6 +268,6 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
                 packageInfo.versionCode
             }
             Pair(vName, vCode)
-        }.getOrDefault(Pair("1.6", 7))
+        }.getOrDefault(Pair("1.5", 6))
     }
 }
