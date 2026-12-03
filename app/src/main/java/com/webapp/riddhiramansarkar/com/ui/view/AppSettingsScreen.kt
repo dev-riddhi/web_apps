@@ -1,5 +1,6 @@
 package com.webapp.riddhiramansarkar.com.ui.view
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -24,30 +26,52 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.UpdateCheckStatus
 import com.webapp.riddhiramansarkar.com.model.UpdateDownloadProgress
+import com.webapp.riddhiramansarkar.com.model.UrlRestrictionMode
 import com.webapp.riddhiramansarkar.com.ui.components.CreatorSignatureCard
 import com.webapp.riddhiramansarkar.com.ui.components.PageTopBar
 import com.webapp.riddhiramansarkar.com.ui.components.SettingStepperSection
+import com.webapp.riddhiramansarkar.com.ui.components.SettingsOptionDropdown
+import com.webapp.riddhiramansarkar.com.viewmodel.common.BiometricAuthViewModel
+import com.webapp.riddhiramansarkar.com.viewmodel.common.SecurityViewModel
 import com.webapp.riddhiramansarkar.com.viewmodel.settings.AppSettingsViewModel
 import kotlin.math.roundToInt
 
 @Composable
 fun AppSettingsScreen(
     viewModel: AppSettingsViewModel,
+    biometricAuthViewModel: BiometricAuthViewModel,
+    securityViewModel: SecurityViewModel,
     hasNotificationPermission: Boolean,
+    hasInstallPackagesPermission: Boolean,
+    hasBatteryOptimizationExemption: Boolean,
     onRequestNotificationPermission: () -> Unit,
+    onRequestInstallPackagesPermission: () -> Unit,
+    onRequestBatteryOptimizationExemption: () -> Unit,
+    onNavigateToHiddenSites: () -> Unit,
+    onExportAllSitesData: () -> Unit,
+    onImportAllSitesData: () -> Unit,
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
     val uiState by viewModel.uiState.collectAsState()
+    val biometricState by biometricAuthViewModel.uiState.collectAsState()
+    val securityState by securityViewModel.uiState.collectAsState()
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -219,23 +243,250 @@ fun AppSettingsScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = if (hasNotificationPermission) {
-                                "Media playback notifications and background controls are enabled."
+                            text = if (hasNotificationPermission &&
+                                hasInstallPackagesPermission &&
+                                hasBatteryOptimizationExemption
+                            ) {
+                                "All required permissions for media notifications, background playback, and app updates are granted."
                             } else {
-                                "Grant notification permission to show media controls when websites run in background."
+                                "Grant each permission below for background playback controls, unrestricted background running, and in-app updates."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (!hasNotificationPermission) {
-                            Button(onClick = onRequestNotificationPermission) {
-                                Text("Allow Notification Permission")
+                        Button(
+                            onClick = onRequestNotificationPermission,
+                            enabled = !hasNotificationPermission,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                if (hasNotificationPermission) {
+                                    "Notification Permission Granted"
+                                } else {
+                                    "Allow Notification Permission"
+                                }
+                            )
+                        }
+                        Button(
+                            onClick = onRequestInstallPackagesPermission,
+                            enabled = !hasInstallPackagesPermission,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                if (hasInstallPackagesPermission) {
+                                    "App Update Installs Allowed"
+                                } else {
+                                    "Allow App Update Installs"
+                                }
+                            )
+                        }
+                        Button(
+                            onClick = onRequestBatteryOptimizationExemption,
+                            enabled = !hasBatteryOptimizationExemption,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                if (hasBatteryOptimizationExemption) {
+                                    "Unrestricted Background Allowed"
+                                } else {
+                                    "Allow Unrestricted Background"
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Section 4: Security
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(16.dp)
+                    ) {
+                        Text(
+                            text = "Security",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Unlock with Fingerprint",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (biometricState.isFingerprintRegistered) {
+                                        "Use registered fingerprint for locked sites"
+                                    } else {
+                                        "Fingerprint not registered on device"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = biometricState.unlockWithFingerprint && biometricState.isFingerprintRegistered,
+                                enabled = biometricState.isFingerprintRegistered,
+                                onCheckedChange = biometricAuthViewModel::setUnlockWithFingerprint
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Unlock with Face",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (biometricState.isFaceRegistered) {
+                                        "Use registered face unlock for locked sites"
+                                    } else {
+                                        "Face unlock not registered on device"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = biometricState.unlockWithFace && biometricState.isFaceRegistered,
+                                enabled = biometricState.isFaceRegistered,
+                                onCheckedChange = biometricAuthViewModel::setUnlockWithFace
+                            )
+                        }
+
+                        SettingsOptionDropdown(
+                            label = "URL Duplicate Restriction",
+                            selectedTitle = securityState.urlRestrictionMode.label,
+                            selectedSubtitle = securityState.urlRestrictionMode.subtitle,
+                            options = UrlRestrictionMode.entries,
+                            isSelected = { it == securityState.urlRestrictionMode },
+                            optionTitle = { it.label },
+                            optionSubtitle = { it.subtitle },
+                            onSelect = { mode ->
+                                if (mode != securityState.urlRestrictionMode) {
+                                    biometricAuthViewModel.authenticate(
+                                        activity = activity,
+                                        title = "URL Restriction",
+                                        subtitle = "Authenticate to change URL restriction mode",
+                                        onSuccess = { securityViewModel.setUrlRestrictionMode(mode) },
+                                        onError = { msg ->
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
+
+                // Section 5: Hidden Sites
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(16.dp)
+                    ) {
+                        Text(
+                            text = "Hidden Sites",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Hidden websites are removed from your Home grid and auto-locked.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Show Hidden Sites in Navigation Bar",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Show or hide the Hidden tab in the bottom bar",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = uiState.showHiddenSitesTab,
+                                onCheckedChange = viewModel::setShowHiddenSitesTab
+                            )
+                        }
+
+                        FilledTonalButton(
+                            onClick = {
+                                biometricAuthViewModel.authenticate(
+                                    activity = activity,
+                                    title = "Hidden Sites",
+                                    subtitle = "Authenticate to open hidden sites",
+                                    onSuccess = onNavigateToHiddenSites,
+                                    onError = { msg ->
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("View Hidden Sites (${uiState.hiddenSites.size})")
+                        }
+                    }
+                }
+
+                // Section 6: Backup & Restore (All Sites Data)
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(16.dp)
+                    ) {
+                        Text(
+                            text = "Backup & Restore (All Sites Data)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Export or import Cookies, localStorage, and sessionStorage for all saved sites as JSON.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            FilledTonalButton(
+                                onClick = onExportAllSitesData,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Export All JSON")
+                            }
+                            OutlinedButton(
+                                onClick = onImportAllSitesData,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Import All JSON")
                             }
                         }
                     }
                 }
 
-                // Section 4: App Updates
+                // Section 7: App Updates
                 ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp),

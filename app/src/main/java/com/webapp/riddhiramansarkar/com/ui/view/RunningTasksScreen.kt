@@ -1,5 +1,6 @@
 package com.webapp.riddhiramansarkar.com.ui.view
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,21 +24,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
 import com.webapp.riddhiramansarkar.com.ui.components.CloseCrossIcon
 import com.webapp.riddhiramansarkar.com.ui.components.PageTopBar
 import com.webapp.riddhiramansarkar.com.ui.components.RunningTaskCard
+import com.webapp.riddhiramansarkar.com.viewmodel.common.BiometricAuthViewModel
 import com.webapp.riddhiramansarkar.com.viewmodel.tasks.RunningTasksViewModel
 
 @Composable
 fun RunningTasksScreen(
     viewModel: RunningTasksViewModel,
+    biometricAuthViewModel: BiometricAuthViewModel,
     onOpenTask: (siteId: String) -> Unit,
     onBackToHome: () -> Unit
 ) {
     BackHandler(onBack = onBackToHome)
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
     val uiState by viewModel.uiState.collectAsState()
     val tasks = uiState.tasks
 
@@ -95,7 +102,26 @@ fun RunningTasksScreen(
                                 siteId = task.siteId,
                                 siteName = task.siteName,
                                 iconBitmap = iconBitmap,
-                                onOpen = { onOpenTask(task.siteId) },
+                                onOpen = {
+                                    val requiresAuth = (task.lockSite || task.hideSite) &&
+                                        !biometricAuthViewModel.isTaskUnlocked(task.siteId)
+                                    if (requiresAuth) {
+                                        biometricAuthViewModel.authenticate(
+                                            activity = activity,
+                                            title = "Unlock ${task.siteName}",
+                                            subtitle = "Re-authenticate to open locked task",
+                                            onSuccess = {
+                                                biometricAuthViewModel.markTaskUnlocked(task.siteId)
+                                                onOpenTask(task.siteId)
+                                            },
+                                            onError = { msg ->
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            }
+                                        )
+                                    } else {
+                                        onOpenTask(task.siteId)
+                                    }
+                                },
                                 onClose = { viewModel.closeTask(task.siteId) },
                                 modifier = Modifier
                                     .fillMaxWidth()

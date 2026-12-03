@@ -29,6 +29,7 @@ import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.DeviceCpuArch
 import com.webapp.riddhiramansarkar.com.model.DeviceMaskProfile
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
+import com.webapp.riddhiramansarkar.com.model.SiteCookieExporter
 import com.webapp.riddhiramansarkar.com.model.SiteKeepRunningMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,9 +71,21 @@ class RetainedWebSession(
     var lastCosmeticCssUrl: String? = null
 )
 
+enum class ActivityLifecycleEvent {
+    ON_CREATE,
+    ON_START,
+    ON_RESUME,
+    ON_PAUSE,
+    ON_STOP,
+    ON_RESTART,
+    ON_DESTROY
+}
+
 object BackgroundWebViewPool {
     private val sessions = mutableMapOf<String, RetainedWebSession>()
     private val emptyCosmeticHosts = ConcurrentHashMap.newKeySet<String>()
+    private val pendingWebStorage =
+        ConcurrentHashMap<String, Pair<Map<String, String>, Map<String, String>>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var currentThemeMode: AppThemeMode = AppThemeMode.SYSTEM
     private var currentIsDarkTheme: Boolean = false
@@ -271,6 +284,9 @@ object BackgroundWebViewPool {
                     )
                     if (view != null) {
                         WebPageThemeBridge.refreshThemeColor(view)
+                        pendingWebStorage.remove(site.id)?.let { (ls, ss) ->
+                            SiteCookieExporter.applyWebStorageToWebView(view, ls, ss)
+                        }
                     }
                     applyCosmeticFilters(session, view, url, site.adBlockEnabled)
                 }
@@ -349,6 +365,83 @@ object BackgroundWebViewPool {
     }
 
     fun hasBackgroundSessions(): Boolean = sessions.values.any { it.keepRunningMode.keepRunningOnExitOrLock }
+
+    fun getWebView(siteId: String): BackgroundAwareWebView? = sessions[siteId]?.webView
+
+    fun setPendingWebStorage(
+        siteId: String,
+        localStorage: Map<String, String>,
+        sessionStorage: Map<String, String>
+    ) {
+        if (localStorage.isEmpty() && sessionStorage.isEmpty()) {
+            pendingWebStorage.remove(siteId)
+        } else {
+            pendingWebStorage[siteId] = localStorage to sessionStorage
+        }
+    }
+
+    fun applyWebStorageIfActive(
+        siteId: String,
+        localStorage: Map<String, String>,
+        sessionStorage: Map<String, String>
+    ): Boolean {
+        val webView = sessions[siteId]?.webView
+        return if (webView != null) {
+            SiteCookieExporter.applyWebStorageToWebView(webView, localStorage, sessionStorage)
+            pendingWebStorage.remove(siteId)
+            true
+        } else {
+            setPendingWebStorage(siteId, localStorage, sessionStorage)
+            false
+        }
+    }
+
+    fun clearPendingWebStorage(siteId: String) {
+        pendingWebStorage.remove(siteId)
+    }
+
+    /**
+     * Filters Activity lifecycle events per WebView based on its [SiteKeepRunningMode]:
+     * - [SiteKeepRunningMode.KEEP_RUNNING_ON_EXIT_OR_LOCK]: Ignores all lifecycle events
+     *   (onCreate/onStart/onResume/onPause/onStop/onRestart) and only acts on destroy.
+     * - [SiteKeepRunningMode.KEEP_STATE_ON_HOME] & [SiteKeepRunningMode.OFF]: Forwards normal
+     *   WebView resume/pause/timer/destroy events.
+     */
+    fun dispatchActivityLifecycle(event: ActivityLifecycleEvent, isFinishing: Boolean = false) {
+        val hasKeepRunning = hasBackgroundSessions()
+        for (session in sessions.values.toList()) {
+            if (session.keepRunningMode == SiteKeepRunningMode.KEEP_RUNNING_ON_EXIT_OR_LOCK) {
+                if (event == ActivityLifecycleEvent.ON_DESTROY && isFinishing && !hasKeepRunning) {
+                    destroy(session.siteId)
+                }
+                continue
+            }
+
+            when (event) {
+                ActivityLifecycleEvent.ON_CREATE -> Unit
+                ActivityLifecycleEvent.ON_START,
+                ActivityLifecycleEvent.ON_RESUME,
+                ActivityLifecycleEvent.ON_RESTART -> {
+                    session.webView.onResume()
+                    session.webView.resumeTimers()
+                }
+                ActivityLifecycleEvent.ON_PAUSE -> {
+                    session.webView.onPause()
+                }
+                ActivityLifecycleEvent.ON_STOP -> {
+                    session.webView.onPause()
+                    if (!hasKeepRunning) {
+                        session.webView.pauseTimers()
+                    }
+                }
+                ActivityLifecycleEvent.ON_DESTROY -> {
+                    if (isFinishing) {
+                        destroy(session.siteId)
+                    }
+                }
+            }
+        }
+    }
 
     fun isPageLoaded(siteId: String): Boolean = sessions[siteId]?.isPageLoaded == true
 
@@ -488,6 +581,14 @@ class BackgroundAwareWebView(context: Context) : WebView(context) {
             super.onVisibilityChanged(changedView, View.VISIBLE)
         } else {
             super.onVisibilityChanged(changedView, visibility)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        if (shouldStayVisibleInBackground() && !hasWindowFocus) {
+            super.onWindowFocusChanged(true)
+        } else {
+            super.onWindowFocusChanged(hasWindowFocus)
         }
     }
 }

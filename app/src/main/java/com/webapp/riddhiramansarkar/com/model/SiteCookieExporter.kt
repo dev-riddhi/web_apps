@@ -3,8 +3,14 @@ package com.webapp.riddhiramansarkar.com.model
 import android.content.Context
 import android.net.Uri
 import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.net.URI
 import java.time.Instant
+import kotlin.coroutines.resume
 
 data class CookieExportEntry(
     val name: String,
@@ -26,16 +32,53 @@ data class ImportedCookieEntry(
 data class CookieExportResult(
     val fileName: String,
     val cookieCount: Int,
-    val jsonContent: String
+    val jsonContent: String,
+    val localStorageCount: Int = 0,
+    val sessionStorageCount: Int = 0
 )
 
 data class CookieImportResult(
     val importedCount: Int,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val localStorageCount: Int = 0,
+    val sessionStorageCount: Int = 0,
+    val localStorage: Map<String, String> = emptyMap(),
+    val sessionStorage: Map<String, String> = emptyMap()
 )
 
 data class CookieDeleteResult(
     val deletedCount: Int
+)
+
+data class ParsedImportSiteData(
+    val cookies: List<ImportedCookieEntry>,
+    val localStorage: Map<String, String>,
+    val sessionStorage: Map<String, String>
+)
+
+data class BulkSiteExportResult(
+    val fileName: String,
+    val siteCount: Int,
+    val cookieCount: Int,
+    val localStorageCount: Int,
+    val sessionStorageCount: Int,
+    val jsonContent: String
+)
+
+data class BulkSiteImportEntry(
+    val site: SavedSiteEntity,
+    val importedCookieCount: Int,
+    val localStorage: Map<String, String>,
+    val sessionStorage: Map<String, String>
+)
+
+data class BulkSiteImportResult(
+    val siteCount: Int,
+    val importedCookieCount: Int,
+    val localStorageCount: Int,
+    val sessionStorageCount: Int,
+    val importedSites: List<BulkSiteImportEntry> = emptyList(),
+    val errorMessage: String? = null
 )
 
 /**
@@ -44,7 +87,189 @@ data class CookieDeleteResult(
  */
 object SiteCookieExporter {
 
-    fun exportSiteCookies(site: SavedSiteEntity): CookieExportResult {
+    fun exportSiteCookies(
+        site: SavedSiteEntity,
+        localStorage: Map<String, String> = emptyMap(),
+        sessionStorage: Map<String, String> = emptyMap()
+    ): CookieExportResult {
+        val entries = collectCookiesForSite(site)
+        return CookieExportResult(
+            fileName = buildExportFileName(site.url),
+            cookieCount = entries.size,
+            jsonContent = buildExportJson(
+                siteName = site.name,
+                siteUrl = site.url,
+                cookies = entries,
+                localStorage = localStorage,
+                sessionStorage = sessionStorage
+            ),
+            localStorageCount = localStorage.size,
+            sessionStorageCount = sessionStorage.size
+        )
+    }
+
+    fun exportAllSitesData(
+        sites: List<SavedSiteEntity>,
+        storageBySiteId: Map<String, Pair<Map<String, String>, Map<String, String>>> = emptyMap(),
+        exportedAtIso: String = Instant.now().toString()
+    ): BulkSiteExportResult {
+        var totalCookies = 0
+        var totalLocalStorage = 0
+        var totalSessionStorage = 0
+
+        val sb = StringBuilder(512 + sites.size * 512)
+        sb.append("{\n")
+        sb.append("  \"app\": \"WebApps\",\n")
+        sb.append("  \"exportedAt\": ").append(quoteJson(exportedAtIso)).append(",\n")
+        sb.append("  \"siteCount\": ").append(sites.size).append(",\n")
+        sb.append("  \"sites\": [")
+        if (sites.isEmpty()) {
+            sb.append("]\n")
+        } else {
+            sb.append('\n')
+            sites.forEachIndexed { index, site ->
+                val cookies = collectCookiesForSite(site)
+                val (ls, ss) = storageBySiteId[site.id] ?: (emptyMap<String, String>() to emptyMap())
+                totalCookies += cookies.size
+                totalLocalStorage += ls.size
+                totalSessionStorage += ss.size
+
+                sb.append("    {\n")
+                sb.append("      \"siteId\": ").append(quoteJson(site.id)).append(",\n")
+                sb.append("      \"siteName\": ").append(quoteJson(site.name)).append(",\n")
+                sb.append("      \"siteUrl\": ").append(quoteJson(site.url)).append(",\n")
+                sb.append("      \"includesHttpOnlyCookies\": true,\n")
+                sb.append("      \"cookies\": ")
+                appendCookiesArray(sb, cookies, indent = "      ")
+                sb.append(",\n")
+                sb.append("      \"localStorage\": ").append(buildStringMapJson(ls)).append(",\n")
+                sb.append("      \"sessionStorage\": ").append(buildStringMapJson(ss)).append('\n')
+                sb.append("    }")
+                if (index < sites.lastIndex) sb.append(',')
+                sb.append('\n')
+            }
+            sb.append("  ]\n")
+        }
+        sb.append('}')
+
+        return BulkSiteExportResult(
+            fileName = "webapps_all_sites_data.json",
+            siteCount = sites.size,
+            cookieCount = totalCookies,
+            localStorageCount = totalLocalStorage,
+            sessionStorageCount = totalSessionStorage,
+            jsonContent = sb.toString()
+        )
+    }
+
+    fun importAllSitesDataFromUri(
+        context: Context,
+        sourceUri: Uri,
+        savedSites: List<SavedSiteEntity>
+    ): BulkSiteImportResult {
+        val rawJson = runCatching {
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                val bytes = input.readBytes()
+                if (bytes.size > 10 * 1024 * 1024) {
+                    return BulkSiteImportResult(0, 0, 0, 0, errorMessage = "Backup file is too large")
+                }
+                bytes.toString(Charsets.UTF_8)
+            }
+        }.getOrNull() ?: return BulkSiteImportResult(0, 0, 0, 0, errorMessage = "Unable to read selected file")
+
+        val root = runCatching { SimpleJsonReader(rawJson).parseValue() as? Map<*, *> }.getOrNull()
+            ?: return BulkSiteImportResult(0, 0, 0, 0, errorMessage = "Invalid all-sites backup JSON")
+
+        val rawSites = root["sites"] as? List<*>
+            ?: return BulkSiteImportResult(0, 0, 0, 0, errorMessage = "Missing 'sites' array in backup JSON")
+
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+
+        val importedEntries = mutableListOf<BulkSiteImportEntry>()
+        var totalCookies = 0
+        var totalLs = 0
+        var totalSs = 0
+
+        for (item in rawSites) {
+            val obj = item as? Map<*, *> ?: continue
+            val siteId = (obj["siteId"] as? String)?.trim().orEmpty()
+            val siteUrl = (obj["siteUrl"] as? String)?.trim().orEmpty()
+            val targetSite = findMatchingSite(savedSites, siteId, siteUrl) ?: continue
+
+            val defaultHost = runCatching { URI(targetSite.url).host }.getOrNull().orEmpty()
+            val defaultScheme = runCatching { URI(targetSite.url).scheme }.getOrNull()
+                ?.takeIf { it.equals("http", ignoreCase = true) || it.equals("https", ignoreCase = true) }
+                ?: "https"
+
+            val rawCookies = obj["cookies"] as? List<*>
+            val cookies = if (rawCookies != null) parseCookieEntryList(rawCookies, defaultHost) else emptyList()
+            val ls = parseStringMap(obj["localStorage"])
+            val ss = parseStringMap(obj["sessionStorage"])
+
+            var appliedCookies = 0
+            for (entry in cookies) {
+                val cleanDomain = entry.domain.trim().removePrefix(".")
+                val targetHost = cleanDomain.ifBlank { defaultHost }
+                if (targetHost.isBlank()) continue
+                val scheme = if (entry.secure) "https" else defaultScheme
+                val path = entry.path.trim().ifBlank { "/" }
+                val targetUrl = "$scheme://$targetHost${if (path.startsWith("/")) path else "/$path"}"
+                val header = buildSetCookieHeader(entry, cleanDomain)
+                runCatching {
+                    cookieManager.setCookie(targetUrl, header)
+                    appliedCookies++
+                }
+            }
+
+            totalCookies += appliedCookies
+            totalLs += ls.size
+            totalSs += ss.size
+            importedEntries.add(
+                BulkSiteImportEntry(
+                    site = targetSite,
+                    importedCookieCount = appliedCookies,
+                    localStorage = ls,
+                    sessionStorage = ss
+                )
+            )
+        }
+        runCatching { cookieManager.flush() }
+
+        if (importedEntries.isEmpty()) {
+            return BulkSiteImportResult(0, 0, 0, 0, errorMessage = "No matching saved sites found in backup")
+        }
+
+        return BulkSiteImportResult(
+            siteCount = importedEntries.size,
+            importedCookieCount = totalCookies,
+            localStorageCount = totalLs,
+            sessionStorageCount = totalSs,
+            importedSites = importedEntries
+        )
+    }
+
+    private fun findMatchingSite(
+        savedSites: List<SavedSiteEntity>,
+        siteId: String,
+        siteUrl: String
+    ): SavedSiteEntity? {
+        if (siteId.isNotEmpty()) {
+            savedSites.firstOrNull { it.id == siteId }?.let { return it }
+        }
+        if (siteUrl.isNotEmpty()) {
+            savedSites.firstOrNull { it.url.equals(siteUrl, ignoreCase = true) }?.let { return it }
+            val targetHost = runCatching { URI(siteUrl).host?.lowercase() }.getOrNull()
+            if (!targetHost.isNullOrBlank()) {
+                savedSites.firstOrNull {
+                    runCatching { URI(it.url).host?.lowercase() }.getOrNull() == targetHost
+                }?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun collectCookiesForSite(site: SavedSiteEntity): List<CookieExportEntry> {
         val cookieManager = CookieManager.getInstance()
         runCatching { cookieManager.flush() }
 
@@ -67,17 +292,33 @@ object SiteCookieExporter {
                 }
             }
         }
+        return collected.values.toList()
+    }
 
-        val entries = collected.values.toList()
-        return CookieExportResult(
-            fileName = buildExportFileName(site.url),
-            cookieCount = entries.size,
-            jsonContent = buildExportJson(
-                siteName = site.name,
-                siteUrl = site.url,
-                cookies = entries
-            )
-        )
+    private fun appendCookiesArray(
+        sb: StringBuilder,
+        cookies: List<CookieExportEntry>,
+        indent: String
+    ) {
+        sb.append('[')
+        if (cookies.isEmpty()) {
+            sb.append(']')
+            return
+        }
+        sb.append('\n')
+        cookies.forEachIndexed { index, entry ->
+            sb.append(indent).append("  {\n")
+            sb.append(indent).append("    \"name\": ").append(quoteJson(entry.name)).append(",\n")
+            sb.append(indent).append("    \"value\": ").append(quoteJson(entry.value)).append(",\n")
+            sb.append(indent).append("    \"domain\": ").append(quoteJson(entry.domain)).append(",\n")
+            sb.append(indent).append("    \"path\": ").append(quoteJson(entry.path)).append(",\n")
+            sb.append(indent).append("    \"secure\": ").append(entry.secure).append(",\n")
+            sb.append(indent).append("    \"httpOnlyIncluded\": true\n")
+            sb.append(indent).append("  }")
+            if (index < cookies.lastIndex) sb.append(',')
+            sb.append('\n')
+        }
+        sb.append(indent).append(']')
     }
 
     fun writeJsonToUri(context: Context, destinationUri: Uri, jsonContent: String): Boolean {
@@ -105,11 +346,15 @@ object SiteCookieExporter {
             }
         }.getOrNull() ?: return CookieImportResult(0, "Unable to read selected file")
 
-        val entries = runCatching { parseImportCookiesJson(rawJson, site.url) }.getOrNull()
-            ?: return CookieImportResult(0, "Invalid cookie JSON format")
+        val parsedData = runCatching { parseImportSiteDataJson(rawJson, site.url) }.getOrNull()
+            ?: return CookieImportResult(0, "Invalid site data JSON format")
 
-        if (entries.isEmpty()) {
-            return CookieImportResult(0, "No valid cookies found in file")
+        val entries = parsedData.cookies
+        val localStorage = parsedData.localStorage
+        val sessionStorage = parsedData.sessionStorage
+
+        if (entries.isEmpty() && localStorage.isEmpty() && sessionStorage.isEmpty()) {
+            return CookieImportResult(0, "No valid cookies or storage found in file")
         }
 
         val cookieManager = CookieManager.getInstance()
@@ -135,7 +380,13 @@ object SiteCookieExporter {
             }
         }
         runCatching { cookieManager.flush() }
-        return CookieImportResult(applied)
+        return CookieImportResult(
+            importedCount = applied,
+            localStorageCount = localStorage.size,
+            sessionStorageCount = sessionStorage.size,
+            localStorage = localStorage,
+            sessionStorage = sessionStorage
+        )
     }
 
     fun deleteSiteCookies(site: SavedSiteEntity): CookieDeleteResult {
@@ -202,6 +453,126 @@ object SiteCookieExporter {
         return sb.toString()
     }
 
+    suspend fun extractWebStorageFromWebView(
+        webView: WebView
+    ): Pair<Map<String, String>, Map<String, String>> = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { cont ->
+            val script = """
+                (function() {
+                    try {
+                        var ls = {};
+                        for (var i = 0; i < window.localStorage.length; i++) {
+                            var k = window.localStorage.key(i);
+                            if (k !== null) ls[k] = String(window.localStorage.getItem(k));
+                        }
+                        var ss = {};
+                        for (var j = 0; j < window.sessionStorage.length; j++) {
+                            var k2 = window.sessionStorage.key(j);
+                            if (k2 !== null) ss[k2] = String(window.sessionStorage.getItem(k2));
+                        }
+                        return JSON.stringify({ localStorage: ls, sessionStorage: ss });
+                    } catch (e) {
+                        return "{}";
+                    }
+                })();
+            """.trimIndent()
+            webView.evaluateJavascript(script) { rawResult ->
+                if (!cont.isActive) return@evaluateJavascript
+                val parsed = runCatching {
+                    val outer = SimpleJsonReader(rawResult ?: "null").parseValue()
+                    val innerJson = outer as? String ?: return@runCatching emptyMap<String, String>() to emptyMap()
+                    val obj = SimpleJsonReader(innerJson).parseValue() as? Map<*, *>
+                        ?: return@runCatching emptyMap<String, String>() to emptyMap()
+                    parseStringMap(obj["localStorage"]) to parseStringMap(obj["sessionStorage"])
+                }.getOrElse { emptyMap<String, String>() to emptyMap() }
+                cont.resume(parsed)
+            }
+        }
+    }
+
+    fun applyWebStorageToWebView(
+        webView: WebView,
+        localStorage: Map<String, String>,
+        sessionStorage: Map<String, String>
+    ) {
+        if (localStorage.isEmpty() && sessionStorage.isEmpty()) return
+        val lsJson = buildStringMapJson(localStorage)
+        val ssJson = buildStringMapJson(sessionStorage)
+        val script = """
+            (function() {
+                try {
+                    var ls = $lsJson;
+                    for (var k in ls) {
+                        if (Object.prototype.hasOwnProperty.call(ls, k)) {
+                            window.localStorage.setItem(k, ls[k]);
+                        }
+                    }
+                    var ss = $ssJson;
+                    for (var k2 in ss) {
+                        if (Object.prototype.hasOwnProperty.call(ss, k2)) {
+                            window.sessionStorage.setItem(k2, ss[k2]);
+                        }
+                    }
+                } catch (e) {}
+            })();
+        """.trimIndent()
+        webView.post {
+            runCatching { webView.evaluateJavascript(script, null) }
+        }
+    }
+
+    fun clearWebStorage(webView: WebView?, siteUrl: String) {
+        if (webView != null) {
+            webView.post {
+                runCatching {
+                    webView.evaluateJavascript(
+                        "try{window.localStorage.clear();window.sessionStorage.clear();}catch(e){}",
+                        null
+                    )
+                }
+            }
+        }
+        val webStorage = runCatching { WebStorage.getInstance() }.getOrNull() ?: return
+        for (candidateUrl in buildCandidateCookieUrls(siteUrl)) {
+            val parsed = runCatching { URI(candidateUrl) }.getOrNull() ?: continue
+            val scheme = parsed.scheme ?: continue
+            val host = parsed.host ?: continue
+            val port = if (parsed.port > 0) ":${parsed.port}" else ""
+            val origin = "$scheme://$host$port"
+            runCatching { webStorage.deleteOrigin(origin) }
+        }
+    }
+
+    internal fun parseImportSiteDataJson(
+        rawJson: String,
+        fallbackSiteUrl: String
+    ): ParsedImportSiteData? {
+        val parsed = SimpleJsonReader(rawJson).parseValue() ?: return null
+        val defaultHost = runCatching { URI(fallbackSiteUrl).host }.getOrNull().orEmpty()
+        return when (parsed) {
+            is List<*> -> ParsedImportSiteData(
+                cookies = parseCookieEntryList(parsed, defaultHost),
+                localStorage = emptyMap(),
+                sessionStorage = emptyMap()
+            )
+            is Map<*, *> -> {
+                val rawCookies = parsed["cookies"] as? List<*>
+                val cookies = if (rawCookies != null) parseCookieEntryList(rawCookies, defaultHost) else emptyList()
+                val localStorage = parseStringMap(parsed["localStorage"])
+                val sessionStorage = parseStringMap(parsed["sessionStorage"])
+                if (rawCookies == null && localStorage.isEmpty() && sessionStorage.isEmpty()) {
+                    return null
+                }
+                ParsedImportSiteData(
+                    cookies = cookies,
+                    localStorage = localStorage,
+                    sessionStorage = sessionStorage
+                )
+            }
+            else -> null
+        }
+    }
+
     internal fun parseImportCookiesJson(
         rawJson: String,
         fallbackSiteUrl: String
@@ -213,7 +584,10 @@ object SiteCookieExporter {
             is Map<*, *> -> (parsed["cookies"] as? List<*>) ?: return null
             else -> return null
         }
+        return parseCookieEntryList(rawList, defaultHost)
+    }
 
+    private fun parseCookieEntryList(rawList: List<*>, defaultHost: String): List<ImportedCookieEntry> {
         val entries = mutableListOf<ImportedCookieEntry>()
         for (item in rawList) {
             val obj = item as? Map<*, *> ?: continue
@@ -238,6 +612,31 @@ object SiteCookieExporter {
             )
         }
         return entries
+    }
+
+    private fun parseStringMap(raw: Any?): Map<String, String> {
+        val obj = raw as? Map<*, *> ?: return emptyMap()
+        val out = LinkedHashMap<String, String>(obj.size)
+        for ((k, v) in obj) {
+            val key = k as? String ?: continue
+            val value = v?.toString() ?: continue
+            out[key] = value
+        }
+        return out
+    }
+
+    private fun buildStringMapJson(map: Map<String, String>): String {
+        if (map.isEmpty()) return "{}"
+        val sb = StringBuilder(map.size * 32)
+        sb.append('{')
+        var first = true
+        for ((k, v) in map) {
+            if (!first) sb.append(',')
+            first = false
+            sb.append(quoteJson(k)).append(':').append(quoteJson(v))
+        }
+        sb.append('}')
+        return sb.toString()
     }
 
     internal fun buildCandidateCookieUrls(siteUrl: String): List<String> {
@@ -290,6 +689,8 @@ object SiteCookieExporter {
         siteName: String,
         siteUrl: String,
         cookies: List<CookieExportEntry>,
+        localStorage: Map<String, String> = emptyMap(),
+        sessionStorage: Map<String, String> = emptyMap(),
         exportedAtIso: String = Instant.now().toString()
     ): String {
         val sb = StringBuilder(256 + cookies.size * 128)
@@ -301,7 +702,7 @@ object SiteCookieExporter {
         sb.append("  \"cookieCount\": ").append(cookies.size).append(",\n")
         sb.append("  \"cookies\": [")
         if (cookies.isEmpty()) {
-            sb.append("]\n")
+            sb.append("],\n")
         } else {
             sb.append('\n')
             cookies.forEachIndexed { index, entry ->
@@ -316,8 +717,10 @@ object SiteCookieExporter {
                 if (index < cookies.lastIndex) sb.append(',')
                 sb.append('\n')
             }
-            sb.append("  ]\n")
+            sb.append("  ],\n")
         }
+        sb.append("  \"localStorage\": ").append(buildStringMapJson(localStorage)).append(",\n")
+        sb.append("  \"sessionStorage\": ").append(buildStringMapJson(sessionStorage)).append('\n')
         sb.append('}')
         return sb.toString()
     }

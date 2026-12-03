@@ -73,6 +73,44 @@ class AppSettingsStore(context: Context) {
         return enabled
     }
 
+    fun getUnlockWithFingerprint(): Boolean {
+        return prefs.getBoolean(KEY_UNLOCK_WITH_FINGERPRINT, false)
+    }
+
+    fun setUnlockWithFingerprint(enabled: Boolean): Boolean {
+        prefs.edit().putBoolean(KEY_UNLOCK_WITH_FINGERPRINT, enabled).apply()
+        return enabled
+    }
+
+    fun getUnlockWithFace(): Boolean {
+        return prefs.getBoolean(KEY_UNLOCK_WITH_FACE, false)
+    }
+
+    fun setUnlockWithFace(enabled: Boolean): Boolean {
+        prefs.edit().putBoolean(KEY_UNLOCK_WITH_FACE, enabled).apply()
+        return enabled
+    }
+
+    fun getUrlRestrictionMode(): UrlRestrictionMode {
+        return UrlRestrictionMode.fromStorage(
+            prefs.getString(KEY_URL_RESTRICTION_MODE, UrlRestrictionMode.DEFAULT.storageValue)
+        )
+    }
+
+    fun setUrlRestrictionMode(mode: UrlRestrictionMode): UrlRestrictionMode {
+        prefs.edit().putString(KEY_URL_RESTRICTION_MODE, mode.storageValue).apply()
+        return mode
+    }
+
+    fun getShowHiddenSitesTab(): Boolean {
+        return prefs.getBoolean(KEY_SHOW_HIDDEN_SITES_TAB, true)
+    }
+
+    fun setShowHiddenSitesTab(enabled: Boolean): Boolean {
+        prefs.edit().putBoolean(KEY_SHOW_HIDDEN_SITES_TAB, enabled).apply()
+        return enabled
+    }
+
     fun hasRequestedInitialNotificationPermission(): Boolean {
         return prefs.getBoolean(KEY_REQUESTED_INITIAL_NOTIFICATION_PERMISSION, false)
     }
@@ -130,6 +168,10 @@ class AppSettingsStore(context: Context) {
         private const val KEY_GRID_ROWS = "grid_rows"
         private const val KEY_SITE_ICON_SIZE_DP = "site_icon_size_dp"
         private const val KEY_SHOW_RAM_CARD_ON_HOME = "show_ram_card_on_home"
+        private const val KEY_UNLOCK_WITH_FINGERPRINT = "unlock_with_fingerprint"
+        private const val KEY_UNLOCK_WITH_FACE = "unlock_with_face"
+        private const val KEY_URL_RESTRICTION_MODE = "url_restriction_mode"
+        private const val KEY_SHOW_HIDDEN_SITES_TAB = "show_hidden_sites_tab"
         private const val KEY_REQUESTED_INITIAL_NOTIFICATION_PERMISSION =
             "requested_initial_notification_permission"
         private const val KEY_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT =

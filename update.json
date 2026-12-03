@@ -1,8 +1,8 @@
 ﻿{
     "applicationId":  "com.webapp.riddhiramansarkar.com",
-    "versionCode":  5,
-    "versionName":  "1.4",
-    "sha256":  "739a83d0796b16d28d8ccfcb6a5acd4c231ddd2b745f7ce07cdbc75d59a0531b",
-    "downloadUrl":  "https://github.com/dev-riddhi/web_apps/releases/download/v1.4/app-release.apk",
-    "releaseNotes":  "Release v1.4 - Native Rust adblocking, in-app GitHub update system, and performance improvements."
+    "versionCode":  6,
+    "versionName":  "1.5",
+    "sha256":  "d2caf164b021b3393a0bb87a57a3cedff5a2376c34fd7fda9256cf33268c2a56",
+    "downloadUrl":  "https://github.com/dev-riddhi/web_apps/releases/download/v1.5/app-release.apk",
+    "releaseNotes":  "Release v1.5 - Native Rust adblocking, in-app GitHub update system, and performance improvements."
 }

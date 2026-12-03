@@ -91,7 +91,9 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
             siteName = site.name,
             url = site.url,
             iconBytes = site.iconPng,
-            keepRunningMode = site.resolvedKeepRunningMode
+            keepRunningMode = site.resolvedKeepRunningMode,
+            lockSite = site.lockSite || site.hideSite,
+            hideSite = site.hideSite
         )
         _uiState.update {
             it.copy(

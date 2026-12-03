@@ -15,6 +15,10 @@ class SavedSiteRepository(private val context: Context) {
 
     fun observeSites(): Flow<List<SavedSiteEntity>> = dao.observeAll()
 
+    suspend fun getAllSites(): List<SavedSiteEntity> = withContext(Dispatchers.IO) {
+        dao.getAll()
+    }
+
     suspend fun ensureSeededAndFetchMissingIcons() = withContext(Dispatchers.IO) {
         val prefs = context.getSharedPreferences(PREFS_SITE_MIGRATIONS, Context.MODE_PRIVATE)
         if (dao.count() == 0) {
@@ -43,7 +47,14 @@ class SavedSiteRepository(private val context: Context) {
     suspend fun addSite(
         nameInput: String,
         urlInput: String,
-        targetPosition: Int? = null
+        targetPosition: Int? = null,
+        adBlockEnabled: Boolean = true,
+        javaScriptEnabled: Boolean = true,
+        keepRunningMode: SiteKeepRunningMode = SiteKeepRunningMode.DEFAULT,
+        deviceMaskProfile: String = DeviceMaskProfile.DEFAULT.storageValue,
+        deviceCpuArch: String = DeviceCpuArch.DEFAULT.storageValue,
+        lockSite: Boolean = false,
+        hideSite: Boolean = false
     ): SavedSiteEntity =
         withContext(Dispatchers.IO) {
             val normalizedUrl = normalizeWebsiteUrl(urlInput)
@@ -53,6 +64,7 @@ class SavedSiteRepository(private val context: Context) {
                 requestedPosition = targetPosition
             )
             val iconBytes = SiteIconFetcher.fetchIconPng(normalizedUrl)
+            val effectiveLock = lockSite || hideSite
             val entity = SavedSiteEntity(
                 id = UUID.randomUUID().toString(),
                 name = derivedName,
@@ -60,7 +72,15 @@ class SavedSiteRepository(private val context: Context) {
                 position = position,
                 badgeText = deriveBadgeText(derivedName),
                 colorHex = pickAccentColor(normalizedUrl),
-                iconPng = iconBytes
+                iconPng = iconBytes,
+                adBlockEnabled = adBlockEnabled,
+                javaScriptEnabled = javaScriptEnabled,
+                keepRunningInBackground = keepRunningMode.keepRunningOnExitOrLock,
+                keepRunningMode = keepRunningMode.storageValue,
+                deviceMaskProfile = deviceMaskProfile,
+                deviceCpuArch = deviceCpuArch,
+                lockSite = effectiveLock,
+                hideSite = hideSite
             )
             dao.insert(entity)
             entity
@@ -98,8 +118,11 @@ class SavedSiteRepository(private val context: Context) {
         javaScriptEnabled: Boolean,
         keepRunningMode: SiteKeepRunningMode,
         deviceMaskProfile: String,
-        deviceCpuArch: String
+        deviceCpuArch: String,
+        lockSite: Boolean,
+        hideSite: Boolean
     ) = withContext(Dispatchers.IO) {
+        val effectiveLockSite = lockSite || hideSite
         dao.updateSettings(
             id = siteId,
             adBlockEnabled = adBlockEnabled,
@@ -107,7 +130,9 @@ class SavedSiteRepository(private val context: Context) {
             keepRunningInBackground = keepRunningMode.keepRunningOnExitOrLock,
             keepRunningMode = keepRunningMode.storageValue,
             deviceMaskProfile = deviceMaskProfile,
-            deviceCpuArch = deviceCpuArch
+            deviceCpuArch = deviceCpuArch,
+            lockSite = effectiveLockSite,
+            hideSite = hideSite
         )
     }
 

@@ -45,11 +45,15 @@ fun WebsiteSettingsDialog(
         javaScriptEnabled: Boolean,
         keepRunningMode: SiteKeepRunningMode,
         deviceMaskProfile: String,
-        deviceCpuArch: String
+        deviceCpuArch: String,
+        lockSite: Boolean,
+        hideSite: Boolean
     ) -> Unit
 ) {
     var adBlockEnabled by remember(site.id) { mutableStateOf(site.adBlockEnabled) }
     var javaScriptEnabled by remember(site.id) { mutableStateOf(site.javaScriptEnabled) }
+    var lockSite by remember(site.id) { mutableStateOf(site.lockSite || site.hideSite) }
+    var hideSite by remember(site.id) { mutableStateOf(site.hideSite) }
     var selectedKeepMode by remember(site.id) {
         mutableStateOf(site.resolvedKeepRunningMode)
     }
@@ -101,6 +105,69 @@ fun WebsiteSettingsDialog(
                         onCheckedChange = { javaScriptEnabled = it }
                     )
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Text(
+                    text = "Security",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "Lock Site")
+                        if (hideSite) {
+                            Text(
+                                text = "Hidden sites auto-lock",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = lockSite || hideSite,
+                        enabled = !hideSite,
+                        onCheckedChange = { lockSite = it }
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "Hide Site")
+                        Text(
+                            text = "Hide from Home grid (auto-locks)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = hideSite,
+                        onCheckedChange = { enabled ->
+                            hideSite = enabled
+                            if (enabled) {
+                                lockSite = true
+                            }
+                        }
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Text(
+                    text = "Background",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
                 SettingsOptionDropdown(
                     label = "Keep Running",
                     selectedTitle = selectedKeepMode.label,
@@ -155,7 +222,7 @@ fun WebsiteSettingsDialog(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 Text(
-                    text = "Cookies & Data",
+                    text = "Site Data (Cookies & Storage)",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary
@@ -172,7 +239,7 @@ fun WebsiteSettingsDialog(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Export JSON",
+                                text = "Export All JSON",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -183,7 +250,7 @@ fun WebsiteSettingsDialog(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Import JSON",
+                                text = "Import All JSON",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -202,13 +269,13 @@ fun WebsiteSettingsDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Delete Site Cookies",
+                            text = "Delete All Site Data",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     Text(
-                        text = "Extracts or imports all & HttpOnly cookies ($cookieFileName)",
+                        text = "Exports, imports, or deletes Cookies, localStorage & sessionStorage ($cookieFileName)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -225,7 +292,9 @@ fun WebsiteSettingsDialog(
                         javaScriptEnabled,
                         selectedKeepMode,
                         selectedProfile.storageValue,
-                        selectedCpuArch.storageValue
+                        selectedCpuArch.storageValue,
+                        lockSite || hideSite,
+                        hideSite
                     )
                 }
             ) {

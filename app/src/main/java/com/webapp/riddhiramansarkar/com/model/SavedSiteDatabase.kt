@@ -31,7 +31,9 @@ data class SavedSiteEntity(
     val keepRunningInBackground: Boolean = false,
     val keepRunningMode: String = SiteKeepRunningMode.DEFAULT.storageValue,
     val deviceMaskProfile: String = DeviceMaskProfile.DEFAULT.storageValue,
-    val deviceCpuArch: String = DeviceCpuArch.DEFAULT.storageValue
+    val deviceCpuArch: String = DeviceCpuArch.DEFAULT.storageValue,
+    val lockSite: Boolean = false,
+    val hideSite: Boolean = false
 ) {
     val resolvedKeepRunningMode: SiteKeepRunningMode
         get() = SiteKeepRunningMode.fromStorage(keepRunningMode, keepRunningInBackground)
@@ -51,7 +53,9 @@ data class SavedSiteEntity(
             keepRunningInBackground == other.keepRunningInBackground &&
             keepRunningMode == other.keepRunningMode &&
             deviceMaskProfile == other.deviceMaskProfile &&
-            deviceCpuArch == other.deviceCpuArch
+            deviceCpuArch == other.deviceCpuArch &&
+            lockSite == other.lockSite &&
+            hideSite == other.hideSite
     }
 
     override fun hashCode(): Int {
@@ -68,6 +72,8 @@ data class SavedSiteEntity(
         result = 31 * result + keepRunningMode.hashCode()
         result = 31 * result + deviceMaskProfile.hashCode()
         result = 31 * result + deviceCpuArch.hashCode()
+        result = 31 * result + lockSite.hashCode()
+        result = 31 * result + hideSite.hashCode()
         return result
     }
 }
@@ -120,7 +126,9 @@ interface SavedSiteDao {
             "keepRunningInBackground = :keepRunningInBackground, " +
             "keepRunningMode = :keepRunningMode, " +
             "deviceMaskProfile = :deviceMaskProfile, " +
-            "deviceCpuArch = :deviceCpuArch WHERE id = :id"
+            "deviceCpuArch = :deviceCpuArch, " +
+            "lockSite = :lockSite, " +
+            "hideSite = :hideSite WHERE id = :id"
     )
     suspend fun updateSettings(
         id: String,
@@ -129,7 +137,9 @@ interface SavedSiteDao {
         keepRunningInBackground: Boolean,
         keepRunningMode: String,
         deviceMaskProfile: String,
-        deviceCpuArch: String
+        deviceCpuArch: String,
+        lockSite: Boolean,
+        hideSite: Boolean
     )
 
     @Query("DELETE FROM saved_sites WHERE id = :id")
@@ -149,7 +159,7 @@ interface SavedSiteDao {
     }
 }
 
-@Database(entities = [SavedSiteEntity::class], version = 6, exportSchema = false)
+@Database(entities = [SavedSiteEntity::class], version = 7, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun savedSiteDao(): SavedSiteDao
 
@@ -201,6 +211,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE saved_sites ADD COLUMN lockSite INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE saved_sites ADD COLUMN hideSite INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -213,7 +230,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_2_3,
                         MIGRATION_3_4,
                         MIGRATION_4_5,
-                        MIGRATION_5_6
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

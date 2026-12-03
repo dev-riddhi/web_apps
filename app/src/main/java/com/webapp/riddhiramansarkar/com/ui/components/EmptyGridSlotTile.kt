@@ -1,6 +1,5 @@
 package com.webapp.riddhiramansarkar.com.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -25,8 +24,7 @@ import androidx.compose.ui.unit.dp
 fun EmptyGridSlotTile(
     slotIndex: Int,
     iconSizeDp: Int,
-    isDragActive: Boolean,
-    onClick: () -> Unit
+    isDragActive: Boolean
 ) {
     val slotCornerDp = (iconSizeDp * 0.36f).dp
     val labelStyle = if (iconSizeDp < 54) {
@@ -40,7 +38,6 @@ fun EmptyGridSlotTile(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .clickable(enabled = !isDragActive, onClick = onClick)
             .padding(vertical = 8.dp, horizontal = 4.dp)
             .semantics { contentDescription = "Empty grid slot ${slotIndex + 1}" }
     ) {
@@ -49,7 +46,7 @@ fun EmptyGridSlotTile(
             color = if (isDragActive) {
                 MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
             } else {
-                MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f)
+                MaterialTheme.colorScheme.background
             },
             modifier = Modifier
                 .sizeIn(maxWidth = iconSizeDp.dp)

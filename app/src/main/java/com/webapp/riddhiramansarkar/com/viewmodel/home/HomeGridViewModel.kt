@@ -57,7 +57,11 @@ class HomeGridViewModel(application: Application) : AndroidViewModel(application
                     launch(Dispatchers.IO) { AdBlockEngine.ensureInitialized() }
                 }
                 _uiState.update { current ->
-                    if (current.draggingId == null) current.copy(sites = dbSites) else current
+                    if (current.draggingId == null) {
+                        current.copy(sites = dbSites.filter { !it.hideSite })
+                    } else {
+                        current
+                    }
                 }
             }
         }
@@ -169,7 +173,9 @@ class HomeGridViewModel(application: Application) : AndroidViewModel(application
         javaScriptEnabled: Boolean,
         keepRunningMode: SiteKeepRunningMode,
         deviceMaskProfile: String,
-        deviceCpuArch: String
+        deviceCpuArch: String,
+        lockSite: Boolean,
+        hideSite: Boolean
     ) {
         viewModelScope.launch {
             repository.updateSiteSettings(
@@ -178,20 +184,35 @@ class HomeGridViewModel(application: Application) : AndroidViewModel(application
                 javaScriptEnabled = javaScriptEnabled,
                 keepRunningMode = keepRunningMode,
                 deviceMaskProfile = deviceMaskProfile,
-                deviceCpuArch = deviceCpuArch
+                deviceCpuArch = deviceCpuArch,
+                lockSite = lockSite,
+                hideSite = hideSite
             )
             if (!keepRunningMode.keepStateOnHome) {
                 WebTaskRegistry.remove(siteId)
                 BackgroundWebViewPool.destroy(siteId)
             } else {
                 WebTaskRegistry.updateKeepRunningMode(siteId, keepRunningMode)
+                WebTaskRegistry.updateSecurity(siteId, lockSite || hideSite, hideSite)
             }
             _uiState.update { it.copy(settingsSite = null) }
         }
     }
 
-    fun prepareCookieExport(site: SavedSiteEntity): CookieExportResult {
-        return SiteCookieExporter.exportSiteCookies(site)
+    suspend fun prepareCookieExport(site: SavedSiteEntity): CookieExportResult {
+        val activeWebView = BackgroundWebViewPool.getWebView(site.id)
+        val (localStorage, sessionStorage) = if (activeWebView != null) {
+            SiteCookieExporter.extractWebStorageFromWebView(activeWebView)
+        } else {
+            emptyMap<String, String>() to emptyMap()
+        }
+        return withContext(Dispatchers.IO) {
+            SiteCookieExporter.exportSiteCookies(
+                site = site,
+                localStorage = localStorage,
+                sessionStorage = sessionStorage
+            )
+        }
     }
 
     suspend fun writeCookieExportToUri(destinationUri: Uri, jsonContent: String): Boolean {
@@ -204,7 +225,14 @@ class HomeGridViewModel(application: Application) : AndroidViewModel(application
         val result = withContext(Dispatchers.IO) {
             SiteCookieExporter.importSiteCookiesFromUri(getApplication(), sourceUri, site)
         }
-        if (result.errorMessage == null && result.importedCount > 0) {
+        if (result.errorMessage == null &&
+            (result.importedCount > 0 || result.localStorageCount > 0 || result.sessionStorageCount > 0)
+        ) {
+            BackgroundWebViewPool.setPendingWebStorage(
+                siteId = site.id,
+                localStorage = result.localStorage,
+                sessionStorage = result.sessionStorage
+            )
             BackgroundWebViewPool.destroy(site.id)
         }
         return result
@@ -212,6 +240,8 @@ class HomeGridViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteCookiesForSite(site: SavedSiteEntity): CookieDeleteResult {
         val result = SiteCookieExporter.deleteSiteCookies(site)
+        SiteCookieExporter.clearWebStorage(BackgroundWebViewPool.getWebView(site.id), site.url)
+        BackgroundWebViewPool.clearPendingWebStorage(site.id)
         BackgroundWebViewPool.destroy(site.id)
         return result
     }

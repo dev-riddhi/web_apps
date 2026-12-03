@@ -352,3 +352,30 @@ fun CloseCrossIcon(tint: Color, size: Dp = 20.dp) {
         )
     }
 }
+
+@Composable
+fun HiddenLockIcon(tint: Color, size: Dp = 20.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 2.0.dp.toPx()
+        val bodyTop = this.size.height * 0.44f
+        val bodyHeight = this.size.height * 0.44f
+        val bodyLeft = this.size.width * 0.18f
+        val bodyWidth = this.size.width * 0.64f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(bodyLeft, bodyTop),
+            size = Size(bodyWidth, bodyHeight),
+            cornerRadius = CornerRadius(3.5.dp.toPx(), 3.5.dp.toPx()),
+            style = Stroke(width = stroke)
+        )
+        drawArc(
+            color = tint,
+            startAngle = 180f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(this.size.width * 0.28f, this.size.height * 0.14f),
+            size = Size(this.size.width * 0.44f, this.size.height * 0.56f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+    }
+}

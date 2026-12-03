@@ -19,14 +19,18 @@ object WebTaskRegistry {
         siteName: String,
         url: String,
         iconBytes: ByteArray?,
-        keepRunningMode: SiteKeepRunningMode
+        keepRunningMode: SiteKeepRunningMode,
+        lockSite: Boolean = false,
+        hideSite: Boolean = false
     ) {
         linkedList.addOrUpdate(
             siteId = siteId,
             siteName = siteName,
             url = url,
             iconBytes = iconBytes,
-            keepRunningMode = keepRunningMode
+            keepRunningMode = keepRunningMode,
+            lockSite = lockSite,
+            hideSite = hideSite
         )
         _tasks.value = linkedList.toList()
     }
@@ -35,6 +39,14 @@ object WebTaskRegistry {
     fun updateKeepRunningMode(siteId: String, mode: SiteKeepRunningMode) {
         val node = linkedList.find(siteId) ?: return
         node.keepRunningMode = mode
+        _tasks.value = linkedList.toList()
+    }
+
+    @Synchronized
+    fun updateSecurity(siteId: String, lockSite: Boolean, hideSite: Boolean) {
+        val node = linkedList.find(siteId) ?: return
+        node.lockSite = lockSite
+        node.hideSite = hideSite
         _tasks.value = linkedList.toList()
     }
 

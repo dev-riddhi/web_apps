@@ -1,22 +1,28 @@
 package com.webapp.riddhiramansarkar.com
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.webkit.ServiceWorkerClient
 import android.webkit.ServiceWorkerController
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,10 +52,12 @@ import com.webapp.riddhiramansarkar.com.adblock.WebRequestBlocker
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
 import com.webapp.riddhiramansarkar.com.model.AppRamMonitor
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
+import com.webapp.riddhiramansarkar.com.model.BulkSiteExportResult
 import com.webapp.riddhiramansarkar.com.model.CookieExportResult
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
 import com.webapp.riddhiramansarkar.com.ui.components.GearIcon
+import com.webapp.riddhiramansarkar.com.ui.components.HiddenLockIcon
 import com.webapp.riddhiramansarkar.com.ui.components.HomeIconButton
 import com.webapp.riddhiramansarkar.com.ui.components.PlusIcon
 import com.webapp.riddhiramansarkar.com.ui.components.SystemBarsFullscreenEffect
@@ -58,34 +66,46 @@ import com.webapp.riddhiramansarkar.com.ui.theme.WebAppsTheme
 import com.webapp.riddhiramansarkar.com.ui.view.AddWebsiteScreen
 import com.webapp.riddhiramansarkar.com.ui.view.AppSettingsScreen
 import com.webapp.riddhiramansarkar.com.ui.view.FullscreenWebViewScreen
+import com.webapp.riddhiramansarkar.com.ui.view.HiddenSitesScreen
+import com.webapp.riddhiramansarkar.com.ui.view.HomeScreen
 import com.webapp.riddhiramansarkar.com.ui.view.RunningTasksScreen
-import com.webapp.riddhiramansarkar.com.ui.view.SavedSitesGridScreen
 import com.webapp.riddhiramansarkar.com.viewmodel.addsite.AddWebsiteViewModel
+import com.webapp.riddhiramansarkar.com.viewmodel.common.BiometricAuthViewModel
+import com.webapp.riddhiramansarkar.com.viewmodel.common.SecurityViewModel
+import com.webapp.riddhiramansarkar.com.viewmodel.hidden.HiddenSitesViewModel
 import com.webapp.riddhiramansarkar.com.viewmodel.home.HomeGridViewModel
 import com.webapp.riddhiramansarkar.com.viewmodel.settings.AppSettingsViewModel
 import com.webapp.riddhiramansarkar.com.viewmodel.tasks.RunningTasksViewModel
 import com.webapp.riddhiramansarkar.com.viewmodel.webview.WebViewScreenViewModel
+import com.webapp.riddhiramansarkar.com.webview.ActivityLifecycleEvent
 import com.webapp.riddhiramansarkar.com.webview.BackgroundWebViewPool
 import kotlinx.coroutines.launch
 
 private enum class HomeNavigationTab {
     HOME,
     TASKS,
+    HIDDEN,
     ADD,
     SETTINGS
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val homeViewModel: HomeGridViewModel by viewModels()
+    private val hiddenSitesViewModel: HiddenSitesViewModel by viewModels()
     private val tasksViewModel: RunningTasksViewModel by viewModels()
     private val addWebsiteViewModel: AddWebsiteViewModel by viewModels()
     private val settingsViewModel: AppSettingsViewModel by viewModels()
     private val webViewModel: WebViewScreenViewModel by viewModels()
+    private val biometricAuthViewModel: BiometricAuthViewModel by viewModels()
+    private val securityViewModel: SecurityViewModel by viewModels()
+
+    private val permissionRefreshSignal = androidx.compose.runtime.mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        BackgroundWebViewPool.dispatchActivityLifecycle(ActivityLifecycleEvent.ON_CREATE)
 
         // Route Service Worker fetches (used by SPAs like m.youtube.com) through the same blocker.
         ServiceWorkerController.getInstance().setServiceWorkerClient(
@@ -112,11 +132,15 @@ class MainActivity : ComponentActivity() {
             WebAppsTheme(darkTheme = resolvedDarkTheme) {
                 WebAppsRoot(
                     homeViewModel = homeViewModel,
+                    hiddenSitesViewModel = hiddenSitesViewModel,
                     tasksViewModel = tasksViewModel,
                     addWebsiteViewModel = addWebsiteViewModel,
                     settingsViewModel = settingsViewModel,
                     webViewModel = webViewModel,
-                    resolvedDarkTheme = resolvedDarkTheme
+                    biometricAuthViewModel = biometricAuthViewModel,
+                    securityViewModel = securityViewModel,
+                    resolvedDarkTheme = resolvedDarkTheme,
+                    permissionRefreshTick = permissionRefreshSignal.intValue
                 )
             }
         }
@@ -125,11 +149,31 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AppRamMonitor.setForegroundActive(true)
+        BackgroundWebViewPool.dispatchActivityLifecycle(ActivityLifecycleEvent.ON_START)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        permissionRefreshSignal.intValue++
+        biometricAuthViewModel.refreshAvailability()
+        BackgroundWebViewPool.dispatchActivityLifecycle(ActivityLifecycleEvent.ON_RESUME)
+    }
+
+    override fun onPause() {
+        BackgroundWebViewPool.dispatchActivityLifecycle(ActivityLifecycleEvent.ON_PAUSE)
+        super.onPause()
     }
 
     override fun onStop() {
         AppRamMonitor.setForegroundActive(false)
+        biometricAuthViewModel.invalidateAllTaskAuth()
+        BackgroundWebViewPool.dispatchActivityLifecycle(ActivityLifecycleEvent.ON_STOP)
         super.onStop()
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        BackgroundWebViewPool.dispatchActivityLifecycle(ActivityLifecycleEvent.ON_RESTART)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -141,6 +185,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        BackgroundWebViewPool.dispatchActivityLifecycle(
+            event = ActivityLifecycleEvent.ON_DESTROY,
+            isFinishing = isFinishing
+        )
         if (isFinishing && !BackgroundWebViewPool.hasBackgroundSessions()) {
             BackgroundWebViewPool.destroyAll()
         }
@@ -148,16 +196,22 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@SuppressLint("BatteryLife")
 @Composable
 private fun WebAppsRoot(
     homeViewModel: HomeGridViewModel,
+    hiddenSitesViewModel: HiddenSitesViewModel,
     tasksViewModel: RunningTasksViewModel,
     addWebsiteViewModel: AddWebsiteViewModel,
     settingsViewModel: AppSettingsViewModel,
     webViewModel: WebViewScreenViewModel,
-    resolvedDarkTheme: Boolean
+    biometricAuthViewModel: BiometricAuthViewModel,
+    securityViewModel: SecurityViewModel,
+    resolvedDarkTheme: Boolean,
+    permissionRefreshTick: Int
 ) {
     val context = LocalContext.current
+    val activity = context as? FragmentActivity
     val coroutineScope = rememberCoroutineScope()
     val settingsState by settingsViewModel.uiState.collectAsState()
     val webUiState by webViewModel.uiState.collectAsState()
@@ -165,11 +219,19 @@ private fun WebAppsRoot(
 
     var selectedTab by rememberSaveable { mutableStateOf(HomeNavigationTab.HOME) }
     var askedPermissionForCurrentPlayback by remember { mutableStateOf(false) }
-    var hasNotificationPermission by remember {
+    var hasNotificationPermission by remember(permissionRefreshTick) {
         mutableStateOf(WebMediaBridge.hasNotificationPermission(context))
+    }
+    val hasInstallPackagesPermission = remember(permissionRefreshTick) {
+        settingsViewModel.canRequestPackageInstalls()
+    }
+    val hasBatteryOptimizationExemption = remember(permissionRefreshTick) {
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true
     }
     var pendingCookieExport by remember { mutableStateOf<CookieExportResult?>(null) }
     var pendingCookieImportSite by remember { mutableStateOf<SavedSiteEntity?>(null) }
+    var pendingAllSitesExport by remember { mutableStateOf<BulkSiteExportResult?>(null) }
     val webBgColor = MaterialTheme.colorScheme.background.toArgb()
 
     val exportCookiesLauncher = rememberLauncherForActivityResult(
@@ -181,9 +243,9 @@ private fun WebAppsRoot(
             coroutineScope.launch {
                 val ok = homeViewModel.writeCookieExportToUri(destinationUri, exportResult.jsonContent)
                 val message = if (ok) {
-                    "Exported ${exportResult.cookieCount} cookies to ${exportResult.fileName}"
+                    "Exported ${exportResult.cookieCount} cookies, ${exportResult.localStorageCount} localStorage & ${exportResult.sessionStorageCount} sessionStorage items to ${exportResult.fileName}"
                 } else {
-                    "Failed to save cookies file"
+                    "Failed to save site data file"
                 }
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
@@ -199,7 +261,41 @@ private fun WebAppsRoot(
             coroutineScope.launch {
                 val result = homeViewModel.importCookiesFromUri(sourceUri, targetSite)
                 val message = result.errorMessage
-                    ?: "Imported ${result.importedCount} cookies for ${targetSite.name}"
+                    ?: "Imported ${result.importedCount} cookies, ${result.localStorageCount} localStorage & ${result.sessionStorageCount} sessionStorage items for ${targetSite.name}"
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val exportAllSitesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { destinationUri ->
+        val exportResult = pendingAllSitesExport
+        pendingAllSitesExport = null
+        if (destinationUri != null && exportResult != null) {
+            coroutineScope.launch {
+                val ok = settingsViewModel.writeAllSitesExportToUri(
+                    destinationUri,
+                    exportResult.jsonContent
+                )
+                val message = if (ok) {
+                    "Exported ${exportResult.siteCount} sites (${exportResult.cookieCount} cookies, ${exportResult.localStorageCount} localStorage, ${exportResult.sessionStorageCount} sessionStorage)"
+                } else {
+                    "Failed to save all-sites backup file"
+                }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val importAllSitesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { sourceUri ->
+        if (sourceUri != null) {
+            coroutineScope.launch {
+                val result = settingsViewModel.importAllSitesDataFromUri(sourceUri)
+                val message = result.errorMessage
+                    ?: "Imported ${result.siteCount} sites (${result.importedCookieCount} cookies, ${result.localStorageCount} localStorage, ${result.sessionStorageCount} sessionStorage)"
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
         }
@@ -243,6 +339,16 @@ private fun WebAppsRoot(
     }
 
     val activeSite = webUiState.selectedSite
+    LaunchedEffect(activeSite?.id) {
+        if (activeSite == null) {
+            biometricAuthViewModel.invalidateAllTaskAuth()
+        }
+    }
+    LaunchedEffect(settingsState.showHiddenSitesTab) {
+        if (!settingsState.showHiddenSitesTab && selectedTab == HomeNavigationTab.HIDDEN) {
+            selectedTab = HomeNavigationTab.HOME
+        }
+    }
     val resolvedCameraBgArgb = if (activeSite != null) {
         WebPageThemeBridge.resolveCameraAreaColorArgb(
             siteUrl = activeSite.url,
@@ -315,6 +421,36 @@ private fun WebAppsRoot(
                         label = { Text("Tasks") }
                     )
 
+                    if (settingsState.showHiddenSitesTab) {
+                        NavigationBarItem(
+                            selected = selectedTab == HomeNavigationTab.HIDDEN,
+                            onClick = {
+                                if (selectedTab != HomeNavigationTab.HIDDEN) {
+                                    biometricAuthViewModel.authenticate(
+                                        activity = activity,
+                                        title = "Hidden Sites",
+                                        subtitle = "Authenticate to open hidden apps",
+                                        onSuccess = { selectedTab = HomeNavigationTab.HIDDEN },
+                                        onError = { msg ->
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                }
+                            },
+                            icon = {
+                                HiddenLockIcon(
+                                    tint = if (selectedTab == HomeNavigationTab.HIDDEN) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    size = 20.dp
+                                )
+                            },
+                            label = { Text("Hidden") }
+                        )
+                    }
+
                     NavigationBarItem(
                         selected = selectedTab == HomeNavigationTab.ADD,
                         onClick = { selectedTab = HomeNavigationTab.ADD },
@@ -356,16 +492,19 @@ private fun WebAppsRoot(
             ) {
                 when (selectedTab) {
                     HomeNavigationTab.HOME -> {
-                        SavedSitesGridScreen(
+                        HomeScreen(
                             viewModel = homeViewModel,
+                            biometricAuthViewModel = biometricAuthViewModel,
                             onSiteClick = { site ->
                                 askedPermissionForCurrentPlayback = false
                                 webViewModel.openSite(site)
                             },
                             onExportCookies = { site ->
-                                val result = homeViewModel.prepareCookieExport(site)
-                                pendingCookieExport = result
-                                exportCookiesLauncher.launch(result.fileName)
+                                coroutineScope.launch {
+                                    val result = homeViewModel.prepareCookieExport(site)
+                                    pendingCookieExport = result
+                                    exportCookiesLauncher.launch(result.fileName)
+                                }
                             },
                             onImportCookies = { site ->
                                 pendingCookieImportSite = site
@@ -374,9 +513,9 @@ private fun WebAppsRoot(
                             onDeleteCookies = { site ->
                                 val result = homeViewModel.deleteCookiesForSite(site)
                                 val message = if (result.deletedCount > 0) {
-                                    "Deleted ${result.deletedCount} cookies for ${site.name}"
+                                    "Deleted ${result.deletedCount} cookies and site storage for ${site.name}"
                                 } else {
-                                    "No cookies found for ${site.name}"
+                                    "Cleared site storage for ${site.name}"
                                 }
                                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                             },
@@ -392,6 +531,7 @@ private fun WebAppsRoot(
                     HomeNavigationTab.TASKS -> {
                         RunningTasksScreen(
                             viewModel = tasksViewModel,
+                            biometricAuthViewModel = biometricAuthViewModel,
                             onOpenTask = { siteId ->
                                 askedPermissionForCurrentPlayback = false
                                 webViewModel.openSiteById(siteId)
@@ -399,20 +539,95 @@ private fun WebAppsRoot(
                             onBackToHome = { selectedTab = HomeNavigationTab.HOME }
                         )
                     }
+                    HomeNavigationTab.HIDDEN -> {
+                        HiddenSitesScreen(
+                            viewModel = hiddenSitesViewModel,
+                            biometricAuthViewModel = biometricAuthViewModel,
+                            onSiteClick = { site ->
+                                askedPermissionForCurrentPlayback = false
+                                webViewModel.openSite(site)
+                            },
+                            onExportCookies = { site ->
+                                coroutineScope.launch {
+                                    val result = hiddenSitesViewModel.prepareCookieExport(site)
+                                    pendingCookieExport = result
+                                    exportCookiesLauncher.launch(result.fileName)
+                                }
+                            },
+                            onImportCookies = { site ->
+                                pendingCookieImportSite = site
+                                importCookiesLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            onDeleteCookies = { site ->
+                                val result = hiddenSitesViewModel.deleteCookiesForSite(site)
+                                val message = if (result.deletedCount > 0) {
+                                    "Deleted ${result.deletedCount} cookies and site storage for ${site.name}"
+                                } else {
+                                    "Cleared site storage for ${site.name}"
+                                }
+                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            },
+                            onEnsureBackgroundNotificationPermission = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    !WebMediaBridge.hasNotificationPermission(context)
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
+                            onBackToHome = { selectedTab = HomeNavigationTab.HOME }
+                        )
+                    }
                     HomeNavigationTab.ADD -> {
                         AddWebsiteScreen(
                             viewModel = addWebsiteViewModel,
+                            biometricAuthViewModel = biometricAuthViewModel,
+                            securityViewModel = securityViewModel,
                             onBackToHome = { selectedTab = HomeNavigationTab.HOME }
                         )
                     }
                     HomeNavigationTab.SETTINGS -> {
                         AppSettingsScreen(
                             viewModel = settingsViewModel,
+                            biometricAuthViewModel = biometricAuthViewModel,
+                            securityViewModel = securityViewModel,
                             hasNotificationPermission = hasNotificationPermission,
+                            hasInstallPackagesPermission = hasInstallPackagesPermission,
+                            hasBatteryOptimizationExemption = hasBatteryOptimizationExemption,
                             onRequestNotificationPermission = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
+                            },
+                            onRequestInstallPackagesPermission = {
+                                settingsViewModel.openInstallPermissionSettings()
+                            },
+                            onRequestBatteryOptimizationExemption = {
+                                runCatching {
+                                    val intent = Intent(
+                                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                        Uri.parse("package:${context.packageName}")
+                                    )
+                                    context.startActivity(intent)
+                                }.onFailure {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                        )
+                                    }
+                                }
+                            },
+                            onNavigateToHiddenSites = {
+                                selectedTab = HomeNavigationTab.HIDDEN
+                            },
+                            onExportAllSitesData = {
+                                coroutineScope.launch {
+                                    val result = settingsViewModel.prepareAllSitesDataExport()
+                                    pendingAllSitesExport = result
+                                    exportAllSitesLauncher.launch(result.fileName)
+                                }
+                            },
+                            onImportAllSitesData = {
+                                importAllSitesLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                             },
                             onDismiss = { selectedTab = HomeNavigationTab.HOME }
                         )

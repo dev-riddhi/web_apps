@@ -6,6 +6,8 @@ class WebTaskNode(
     var url: String,
     var iconBytes: ByteArray? = null,
     var keepRunningMode: SiteKeepRunningMode = SiteKeepRunningMode.DEFAULT,
+    var lockSite: Boolean = false,
+    var hideSite: Boolean = false,
     var prev: WebTaskNode? = null,
     var next: WebTaskNode? = null
 )
@@ -24,7 +26,9 @@ class WebTaskLinkedList {
         siteName: String,
         url: String,
         iconBytes: ByteArray?,
-        keepRunningMode: SiteKeepRunningMode
+        keepRunningMode: SiteKeepRunningMode,
+        lockSite: Boolean = false,
+        hideSite: Boolean = false
     ): WebTaskNode {
         val existing = find(siteId)
         if (existing != null) {
@@ -32,10 +36,20 @@ class WebTaskLinkedList {
             existing.url = url
             if (iconBytes != null) existing.iconBytes = iconBytes
             existing.keepRunningMode = keepRunningMode
+            existing.lockSite = lockSite
+            existing.hideSite = hideSite
             moveToTail(existing)
             return existing
         }
-        val newNode = WebTaskNode(siteId, siteName, url, iconBytes, keepRunningMode)
+        val newNode = WebTaskNode(
+            siteId = siteId,
+            siteName = siteName,
+            url = url,
+            iconBytes = iconBytes,
+            keepRunningMode = keepRunningMode,
+            lockSite = lockSite,
+            hideSite = hideSite
+        )
         if (head == null) {
             head = newNode
             tail = newNode

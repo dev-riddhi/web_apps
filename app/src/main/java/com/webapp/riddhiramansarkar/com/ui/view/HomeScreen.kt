@@ -1,5 +1,6 @@
 package com.webapp.riddhiramansarkar.com.ui.view
 
+import android.widget.Toast
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -25,9 +26,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.fragment.app.FragmentActivity
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import com.webapp.riddhiramansarkar.com.model.SiteCookieExporter
 import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
@@ -38,11 +41,13 @@ import com.webapp.riddhiramansarkar.com.ui.components.PageTopBar
 import com.webapp.riddhiramansarkar.com.ui.components.SavedSiteGridTile
 import com.webapp.riddhiramansarkar.com.ui.components.WebsiteEditorDialog
 import com.webapp.riddhiramansarkar.com.ui.components.WebsiteSettingsDialog
+import com.webapp.riddhiramansarkar.com.viewmodel.common.BiometricAuthViewModel
 import com.webapp.riddhiramansarkar.com.viewmodel.home.HomeGridViewModel
 
 @Composable
-fun SavedSitesGridScreen(
+fun HomeScreen(
     viewModel: HomeGridViewModel,
+    biometricAuthViewModel: BiometricAuthViewModel,
     onSiteClick: (SavedSiteEntity) -> Unit,
     onExportCookies: (SavedSiteEntity) -> Unit,
     onImportCookies: (SavedSiteEntity) -> Unit,
@@ -50,6 +55,8 @@ fun SavedSitesGridScreen(
     onEnsureBackgroundNotificationPermission: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
     val uiState by viewModel.uiState.collectAsState()
     val totalRamMb by viewModel.ramUsageMb.collectAsState()
     val gridState = rememberLazyGridState()
@@ -219,20 +226,48 @@ fun SavedSitesGridScreen(
                             dragDelta = if (isDraggingTile) dragDelta else Offset.Zero,
                             onClick = {
                                 if (uiState.draggingId == null && uiState.menuSiteId == null) {
-                                    onSiteClick(site)
+                                    if (site.lockSite || site.hideSite) {
+                                        biometricAuthViewModel.authenticate(
+                                            activity = activity,
+                                            title = "Unlock ${site.name}",
+                                            subtitle = "Authenticate to open locked site",
+                                            onSuccess = {
+                                                biometricAuthViewModel.markTaskUnlocked(site.id)
+                                                onSiteClick(site)
+                                            },
+                                            onError = { msg ->
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            }
+                                        )
+                                    } else {
+                                        onSiteClick(site)
+                                    }
                                 }
                             },
                             onDismissMenu = viewModel::dismissSiteMenu,
                             onEditClick = { viewModel.openEditDialog(site) },
-                            onDeleteClick = { viewModel.deleteSite(site) },
+                            onDeleteClick = {
+                                if (site.lockSite || site.hideSite) {
+                                    biometricAuthViewModel.authenticate(
+                                        activity = activity,
+                                        title = "Delete ${site.name}",
+                                        subtitle = "Authenticate to delete locked site",
+                                        onSuccess = { viewModel.deleteSite(site) },
+                                        onError = { msg ->
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                } else {
+                                    viewModel.deleteSite(site)
+                                }
+                            },
                             onSettingsClick = { viewModel.openSiteSettings(site) }
                         )
                     } else {
                         EmptyGridSlotTile(
                             slotIndex = slotIndex,
                             iconSizeDp = uiState.siteIconSizeDp,
-                            isDragActive = uiState.draggingId != null,
-                            onClick = { }
+                            isDragActive = uiState.draggingId != null
                         )
                     }
                 }
@@ -261,18 +296,37 @@ fun SavedSitesGridScreen(
             onExportCookies = { onExportCookies(settingsSite) },
             onImportCookies = { onImportCookies(settingsSite) },
             onDeleteCookies = { onDeleteCookies(settingsSite) },
-            onSave = { adBlock, js, keepRunningMode, deviceProfile, cpuArch ->
-                if (keepRunningMode == SiteKeepRunningMode.KEEP_RUNNING_ON_EXIT_OR_LOCK) {
-                    onEnsureBackgroundNotificationPermission()
+            onSave = { adBlock, js, keepRunningMode, deviceProfile, cpuArch, lockSite, hideSite ->
+                val applySave = {
+                    if (keepRunningMode == SiteKeepRunningMode.KEEP_RUNNING_ON_EXIT_OR_LOCK) {
+                        onEnsureBackgroundNotificationPermission()
+                    }
+                    viewModel.saveSiteSettings(
+                        siteId = settingsSite.id,
+                        adBlockEnabled = adBlock,
+                        javaScriptEnabled = js,
+                        keepRunningMode = keepRunningMode,
+                        deviceMaskProfile = deviceProfile,
+                        deviceCpuArch = cpuArch,
+                        lockSite = lockSite,
+                        hideSite = hideSite
+                    )
                 }
-                viewModel.saveSiteSettings(
-                    siteId = settingsSite.id,
-                    adBlockEnabled = adBlock,
-                    javaScriptEnabled = js,
-                    keepRunningMode = keepRunningMode,
-                    deviceMaskProfile = deviceProfile,
-                    deviceCpuArch = cpuArch
-                )
+                val securityChanged = lockSite != settingsSite.lockSite ||
+                    hideSite != settingsSite.hideSite
+                if (securityChanged) {
+                    biometricAuthViewModel.authenticate(
+                        activity = activity,
+                        title = "Security Settings",
+                        subtitle = "Authenticate to change lock or hide settings for ${settingsSite.name}",
+                        onSuccess = applySave,
+                        onError = { msg ->
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                } else {
+                    applySave()
+                }
             }
         )
     }

@@ -3,6 +3,7 @@ package com.webapp.riddhiramansarkar.com.viewmodel.settings
 import android.app.Application
 import android.app.UiModeManager
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,18 +11,26 @@ import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.AppUpdateInfo
 import com.webapp.riddhiramansarkar.com.model.AppUpdateManager
+import com.webapp.riddhiramansarkar.com.model.BulkSiteExportResult
+import com.webapp.riddhiramansarkar.com.model.BulkSiteImportResult
+import com.webapp.riddhiramansarkar.com.model.SavedSiteRepository
+import com.webapp.riddhiramansarkar.com.model.SiteCookieExporter
 import com.webapp.riddhiramansarkar.com.model.UpdateCheckStatus
 import com.webapp.riddhiramansarkar.com.model.UpdateDownloadProgress
+import com.webapp.riddhiramansarkar.com.webview.BackgroundWebViewPool
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class AppSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appSettingsStore = AppSettingsStore(application)
+    private val repository = SavedSiteRepository(application)
     private val updateManager = AppUpdateManager(application)
     private val initialThemeMode = appSettingsStore.getThemeMode()
     private val appVersionInfo = getAppVersionInfo(application)
@@ -34,6 +43,7 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
             gridColumns = appSettingsStore.getGridColumns(),
             gridRows = appSettingsStore.getGridRows(),
             siteIconSizeDp = appSettingsStore.getSiteIconSizeDp(),
+            showHiddenSitesTab = appSettingsStore.getShowHiddenSitesTab(),
             currentVersionName = appVersionInfo.first,
             currentVersionCode = appVersionInfo.second
         )
@@ -43,6 +53,57 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
     init {
         applyAppNightMode(initialThemeMode)
         checkForUpdates(silent = true)
+        viewModelScope.launch {
+            repository.observeSites().collect { sites ->
+                _uiState.update { it.copy(hiddenSites = sites.filter { s -> s.hideSite }) }
+            }
+        }
+    }
+
+    suspend fun prepareAllSitesDataExport(): BulkSiteExportResult {
+        val sites = repository.getAllSites()
+        val storageBySiteId = LinkedHashMap<String, Pair<Map<String, String>, Map<String, String>>>()
+        for (site in sites) {
+            val webView = BackgroundWebViewPool.getWebView(site.id)
+            if (webView != null) {
+                storageBySiteId[site.id] = SiteCookieExporter.extractWebStorageFromWebView(webView)
+            }
+        }
+        return withContext(Dispatchers.IO) {
+            SiteCookieExporter.exportAllSitesData(
+                sites = sites,
+                storageBySiteId = storageBySiteId
+            )
+        }
+    }
+
+    suspend fun writeAllSitesExportToUri(destinationUri: Uri, jsonContent: String): Boolean {
+        return withContext(Dispatchers.IO) {
+            SiteCookieExporter.writeJsonToUri(getApplication(), destinationUri, jsonContent)
+        }
+    }
+
+    suspend fun importAllSitesDataFromUri(sourceUri: Uri): BulkSiteImportResult {
+        val sites = repository.getAllSites()
+        val result = withContext(Dispatchers.IO) {
+            SiteCookieExporter.importAllSitesDataFromUri(getApplication(), sourceUri, sites)
+        }
+        if (result.errorMessage == null) {
+            for (entry in result.importedSites) {
+                if (entry.importedCookieCount > 0 ||
+                    entry.localStorage.isNotEmpty() ||
+                    entry.sessionStorage.isNotEmpty()
+                ) {
+                    BackgroundWebViewPool.setPendingWebStorage(
+                        siteId = entry.site.id,
+                        localStorage = entry.localStorage,
+                        sessionStorage = entry.sessionStorage
+                    )
+                    BackgroundWebViewPool.destroy(entry.site.id)
+                }
+            }
+        }
+        return result
     }
 
     fun setThemeMode(mode: AppThemeMode) {
@@ -54,6 +115,11 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
     fun setShowRamCardOnHome(enabled: Boolean) {
         val next = appSettingsStore.setShowRamCardOnHome(enabled)
         _uiState.update { it.copy(showRamCardOnHome = next) }
+    }
+
+    fun setShowHiddenSitesTab(enabled: Boolean) {
+        val next = appSettingsStore.setShowHiddenSitesTab(enabled)
+        _uiState.update { it.copy(showHiddenSitesTab = next) }
     }
 
     fun setFloatingMenuMaxTransparencyPercent(percent: Int) {
@@ -194,7 +260,7 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
                 @Suppress("DEPRECATION")
                 application.packageManager.getPackageInfo(application.packageName, 0)
             }
-            val vName = packageInfo.versionName ?: "1.4"
+            val vName = packageInfo.versionName ?: "1.5"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 packageInfo.longVersionCode.toInt()
             } else {
@@ -202,6 +268,6 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
                 packageInfo.versionCode
             }
             Pair(vName, vCode)
-        }.getOrDefault(Pair("1.4", 5))
+        }.getOrDefault(Pair("1.5", 6))
     }
 }
