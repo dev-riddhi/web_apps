@@ -603,7 +603,7 @@ fun AppSettingsScreen(
                                             }
 
                                             Text(
-                                                text = "$statusBadge: v${info.versionName} (Build ${info.versionCode})",
+                                                text = "$statusBadge: v${info.versionName}",
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer

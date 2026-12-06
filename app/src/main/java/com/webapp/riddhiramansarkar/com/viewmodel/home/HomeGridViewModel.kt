@@ -10,6 +10,8 @@ import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
 import com.webapp.riddhiramansarkar.com.model.CookieDeleteResult
 import com.webapp.riddhiramansarkar.com.model.CookieExportResult
 import com.webapp.riddhiramansarkar.com.model.CookieImportResult
+import com.webapp.riddhiramansarkar.com.model.DeviceCpuArch
+import com.webapp.riddhiramansarkar.com.model.DeviceMaskProfile
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import com.webapp.riddhiramansarkar.com.model.SavedSiteRepository
 import com.webapp.riddhiramansarkar.com.model.SiteCookieExporter
@@ -57,10 +59,16 @@ class HomeGridViewModel(application: Application) : AndroidViewModel(application
                     launch(Dispatchers.IO) { AdBlockEngine.ensureInitialized() }
                 }
                 _uiState.update { current ->
+                    val refreshedSettingsSite = current.settingsSite?.let { open ->
+                        dbSites.firstOrNull { it.id == open.id }
+                    }
                     if (current.draggingId == null) {
-                        current.copy(sites = dbSites.filter { !it.hideSite })
+                        current.copy(
+                            sites = dbSites.filter { !it.hideSite },
+                            settingsSite = refreshedSettingsSite
+                        )
                     } else {
-                        current
+                        current.copy(settingsSite = refreshedSettingsSite)
                     }
                 }
             }
@@ -194,8 +202,13 @@ class HomeGridViewModel(application: Application) : AndroidViewModel(application
             } else {
                 WebTaskRegistry.updateKeepRunningMode(siteId, keepRunningMode)
                 WebTaskRegistry.updateSecurity(siteId, lockSite || hideSite, hideSite)
+                BackgroundWebViewPool.updateDeviceMaskAndReload(
+                    context = getApplication(),
+                    siteId = siteId,
+                    profile = DeviceMaskProfile.fromStorage(deviceMaskProfile),
+                    cpuArch = DeviceCpuArch.fromStorage(deviceCpuArch)
+                )
             }
-            _uiState.update { it.copy(settingsSite = null) }
         }
     }
 

@@ -313,7 +313,7 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    private fun getAppVersionInfo(application: Application): Pair<String, Int> {
+    private fun getAppVersionInfo(application: Application): Pair<String, Double> {
         return runCatching {
             val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 application.packageManager.getPackageInfo(
@@ -324,14 +324,9 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
                 @Suppress("DEPRECATION")
                 application.packageManager.getPackageInfo(application.packageName, 0)
             }
-            val vName = packageInfo.versionName ?: "1.1"
-            val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                packageInfo.longVersionCode.toInt()
-            } else {
-                @Suppress("DEPRECATION")
-                packageInfo.versionCode
-            }
+            val vName = packageInfo.versionName ?: "1.2"
+            val vCode = vName.toDoubleOrNull() ?: 1.2
             Pair(vName, vCode)
-        }.getOrDefault(Pair("1.1", 1))
+        }.getOrDefault(Pair("1.2", 1.2))
     }
 }

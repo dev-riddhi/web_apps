@@ -28,10 +28,12 @@ RELEASE_NOTES="Release ${TAG_NAME} - Native Rust adblocking, in-app GitHub updat
 
 cat <<EOF > update.json
 {
-  "applicationId": "com.webapp.riddhiramansarkar.com",
-  "versionCode": ${VERSION_CODE},
-  "versionName": "${VERSION_NAME}",
+  "packageName": "com.webapp.riddhiramansarkar.com",
+  "name": "WebApps",
+  "description": "Lightweight Material 3 Expressive Android WebApp launcher and WebView browser with native Rust adblocking, biometric site security, and background media playback.",
+  "versionCode": ${VERSION_NAME},
   "sha256": "${SHA256}",
+  "iconUrl": "https://raw.githubusercontent.com/dev-riddhi/web_apps/main/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
   "downloadUrl": "${DOWNLOAD_URL}",
   "releaseNotes": "${RELEASE_NOTES}"
 }

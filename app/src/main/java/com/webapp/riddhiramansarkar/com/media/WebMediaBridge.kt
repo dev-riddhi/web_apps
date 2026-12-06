@@ -163,6 +163,10 @@ object WebMediaBridge {
         }
     }
 
+    fun isActiveWebView(webView: WebView): Boolean = activeWebView === webView
+
+    fun isActivelyPlaying(): Boolean = currentState.isPlaying
+
     fun detachWebView(webView: WebView, keepServiceAlive: Boolean) {
         if (activeWebView === webView) {
             if (!keepServiceAlive) {

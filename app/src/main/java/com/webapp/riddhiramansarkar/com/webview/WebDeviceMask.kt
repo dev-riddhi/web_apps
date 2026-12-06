@@ -3,6 +3,7 @@ package com.webapp.riddhiramansarkar.com.webview
 import android.content.Context
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.webkit.ScriptHandler
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
@@ -10,6 +11,7 @@ import androidx.webkit.WebViewFeature
 import com.webapp.riddhiramansarkar.com.model.DeviceCpuArch
 import com.webapp.riddhiramansarkar.com.model.DeviceMaskProfile
 import org.json.JSONObject
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
 internal data class ResolvedDeviceMask(
@@ -39,6 +41,7 @@ object WebDeviceMask {
 
     private val cachedMasks =
         ConcurrentHashMap<Pair<DeviceMaskProfile, DeviceCpuArch>, Pair<ResolvedDeviceMask, String>>()
+    private val scriptHandlers = WeakHashMap<WebView, ScriptHandler>()
 
     private fun resolveCachedMask(
         context: Context,
@@ -101,7 +104,14 @@ object WebDeviceMask {
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runCatching {
-                WebViewCompat.addDocumentStartJavaScript(webView, maskScript, ALL_ORIGINS)
+                synchronized(scriptHandlers) {
+                    scriptHandlers.remove(webView)?.remove()
+                    scriptHandlers[webView] = WebViewCompat.addDocumentStartJavaScript(
+                        webView,
+                        maskScript,
+                        ALL_ORIGINS
+                    )
+                }
             }
         }
     }

@@ -75,11 +75,7 @@ fun FullscreenWebViewScreen(
 
     val session = remember(
         site.id,
-        site.url,
-        site.adBlockEnabled,
-        site.javaScriptEnabled,
-        site.deviceMaskProfile,
-        site.deviceCpuArch
+        site.url
     ) {
         BackgroundWebViewPool.acquire(
             context = context,
@@ -145,8 +141,12 @@ fun FullscreenWebViewScreen(
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     if (!keepMode.keepRunningOnExitOrLock) {
-                        WebMediaBridge.dispatchAction("pause")
-                        WebMediaBridge.stopService()
+                        if (WebMediaBridge.isActiveWebView(webView)) {
+                            WebMediaBridge.dispatchAction("pause")
+                            if (!BackgroundWebViewPool.hasBackgroundSessions()) {
+                                WebMediaBridge.stopService()
+                            }
+                        }
                         webView.onPause()
                         if (!BackgroundWebViewPool.hasBackgroundSessions()) {
                             webView.pauseTimers()

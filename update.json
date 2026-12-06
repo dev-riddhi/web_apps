@@ -1,8 +1,0 @@
-﻿{
-    "applicationId":  "com.webapp.riddhiramansarkar.com",
-    "versionCode":  1,
-    "versionName":  "1.1",
-    "sha256":  "bfd5c8c95d65aa7696079536db1742ff2af6e9a74120892ae0eebebad34064fe",
-    "downloadUrl":  "https://github.com/dev-riddhi/web_apps/releases/download/v1.1/app-release.apk",
-    "releaseNotes":  "Release v1.1 - What\u0027s New \u0026 Changed:\r\n- Media \u0026 YouTube Music Fix: Improved YouTube Music track/artist/artwork extraction for iQOO \u0026 Android media notifications, and eliminated lock/unlock audio jitter by removing 1Hz foreground service restarts and deduplicating redundant WebView visibility/focus events.\r\n- Hidden Sites \u0026 Biometric Security: Added biometric-gated Hidden Sites tab \u0026 page, Security settings (Fingerprint/Face toggles, regex URL duplicate restriction), per-site Lock/Hide options, and Settings toggle for the Hidden nav tab.\r\n- Full Site Data Backup: Export, import, and delete Cookies (including HttpOnly), localStorage, and sessionStorage per site or for all sites in Settings.\r\n- Lifecycle \u0026 Android 16 Fixes: Per-WebView Activity lifecycle filtering, unified page top bars, minimal Tasks cards, per-permission Settings buttons, and Android 13-16 FragmentActivity permission launcher fix."
-}

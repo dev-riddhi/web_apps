@@ -50,18 +50,40 @@ fun WebsiteSettingsDialog(
         hideSite: Boolean
     ) -> Unit
 ) {
-    var adBlockEnabled by remember(site.id) { mutableStateOf(site.adBlockEnabled) }
-    var javaScriptEnabled by remember(site.id) { mutableStateOf(site.javaScriptEnabled) }
-    var lockSite by remember(site.id) { mutableStateOf(site.lockSite || site.hideSite) }
-    var hideSite by remember(site.id) { mutableStateOf(site.hideSite) }
-    var selectedKeepMode by remember(site.id) {
+    var adBlockEnabled by remember(site.id, site.adBlockEnabled) { mutableStateOf(site.adBlockEnabled) }
+    var javaScriptEnabled by remember(site.id, site.javaScriptEnabled) { mutableStateOf(site.javaScriptEnabled) }
+    var lockSite by remember(site.id, site.lockSite, site.hideSite) {
+        mutableStateOf(site.lockSite || site.hideSite)
+    }
+    var hideSite by remember(site.id, site.hideSite) { mutableStateOf(site.hideSite) }
+    var selectedKeepMode by remember(site.id, site.keepRunningMode, site.keepRunningInBackground) {
         mutableStateOf(site.resolvedKeepRunningMode)
     }
-    var selectedProfile by remember(site.id) {
+    var selectedProfile by remember(site.id, site.deviceMaskProfile) {
         mutableStateOf(DeviceMaskProfile.fromStorage(site.deviceMaskProfile))
     }
-    var selectedCpuArch by remember(site.id) {
+    var selectedCpuArch by remember(site.id, site.deviceCpuArch) {
         mutableStateOf(DeviceCpuArch.fromStorage(site.deviceCpuArch))
+    }
+
+    fun emitSave(
+        nextAdBlock: Boolean = adBlockEnabled,
+        nextJs: Boolean = javaScriptEnabled,
+        nextKeepMode: SiteKeepRunningMode = selectedKeepMode,
+        nextProfile: DeviceMaskProfile = selectedProfile,
+        nextCpuArch: DeviceCpuArch = selectedCpuArch,
+        nextLockSite: Boolean = lockSite,
+        nextHideSite: Boolean = hideSite
+    ) {
+        onSave(
+            nextAdBlock,
+            nextJs,
+            nextKeepMode,
+            nextProfile.storageValue,
+            nextCpuArch.storageValue,
+            nextLockSite || nextHideSite,
+            nextHideSite
+        )
     }
 
     AlertDialog(
@@ -89,7 +111,10 @@ fun WebsiteSettingsDialog(
                     )
                     Switch(
                         checked = adBlockEnabled,
-                        onCheckedChange = { adBlockEnabled = it }
+                        onCheckedChange = {
+                            adBlockEnabled = it
+                            emitSave(nextAdBlock = it)
+                        }
                     )
                 }
                 Row(
@@ -102,7 +127,10 @@ fun WebsiteSettingsDialog(
                     )
                     Switch(
                         checked = javaScriptEnabled,
-                        onCheckedChange = { javaScriptEnabled = it }
+                        onCheckedChange = {
+                            javaScriptEnabled = it
+                            emitSave(nextJs = it)
+                        }
                     )
                 }
 
@@ -132,7 +160,9 @@ fun WebsiteSettingsDialog(
                     Switch(
                         checked = lockSite || hideSite,
                         enabled = !hideSite,
-                        onCheckedChange = { lockSite = it }
+                        onCheckedChange = {
+                            emitSave(nextLockSite = it)
+                        }
                     )
                 }
 
@@ -151,10 +181,10 @@ fun WebsiteSettingsDialog(
                     Switch(
                         checked = hideSite,
                         onCheckedChange = { enabled ->
-                            hideSite = enabled
-                            if (enabled) {
-                                lockSite = true
-                            }
+                            emitSave(
+                                nextLockSite = if (enabled) true else lockSite,
+                                nextHideSite = enabled
+                            )
                         }
                     )
                 }
@@ -178,6 +208,7 @@ fun WebsiteSettingsDialog(
                     optionSubtitle = { it.subtitle },
                     onSelect = { mode ->
                         selectedKeepMode = mode
+                        emitSave(nextKeepMode = mode)
                     }
                 )
 
@@ -200,8 +231,10 @@ fun WebsiteSettingsDialog(
                     optionSubtitle = { it.subtitle },
                     onSelect = { profile ->
                         if (profile != selectedProfile) {
+                            val nextArch = profile.recommendedCpuArch
                             selectedProfile = profile
-                            selectedCpuArch = profile.recommendedCpuArch
+                            selectedCpuArch = nextArch
+                            emitSave(nextProfile = profile, nextCpuArch = nextArch)
                         }
                     }
                 )
@@ -216,6 +249,7 @@ fun WebsiteSettingsDialog(
                     optionSubtitle = { "${it.chArchitecture} • ${it.bitness}-bit" },
                     onSelect = { arch ->
                         selectedCpuArch = arch
+                        emitSave(nextCpuArch = arch)
                     }
                 )
 
@@ -285,25 +319,8 @@ fun WebsiteSettingsDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    onSave(
-                        adBlockEnabled,
-                        javaScriptEnabled,
-                        selectedKeepMode,
-                        selectedProfile.storageValue,
-                        selectedCpuArch.storageValue,
-                        lockSite || hideSite,
-                        hideSite
-                    )
-                }
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text("Done")
             }
         }
     )

@@ -6,9 +6,10 @@ import java.io.File
 @Keep
 data class AppUpdateInfo(
     val applicationId: String,
-    val versionCode: Int,
+    val versionCode: Double,
     val versionName: String,
     val sha256: String,
+    val iconUrl: String = "",
     val downloadUrl: String,
     val releaseNotes: String
 )

@@ -52,7 +52,7 @@ class AppUpdateManager(private val context: Context) {
         }
     }
 
-    suspend fun checkForUpdates(currentVersionCode: Int): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdates(currentVersionCode: Double): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
         runCatching {
             val connection = (URL(GITHUB_RELEASES_API).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
@@ -135,11 +135,20 @@ class AppUpdateManager(private val context: Context) {
             val text = connection.inputStream.bufferedReader().use { it.readText() }
                 .trimStart('\uFEFF', ' ', '\n', '\r', '\t')
             val json = JSONObject(text)
+            val pkgName = json.optString("packageName", "").ifBlank {
+                json.optString("applicationId", context.packageName)
+            }
+            val parsedCode = json.optDouble("versionCode", Double.NaN)
+                .takeIf { !it.isNaN() }
+                ?: json.optString("versionName", "1.0").toDoubleOrNull()
+                ?: 1.0
+            val parsedName = json.optString("versionName", "").ifBlank { parsedCode.toString() }
             return AppUpdateInfo(
-                applicationId = json.optString("applicationId", context.packageName),
-                versionCode = json.optInt("versionCode", 0),
-                versionName = json.optString("versionName", ""),
+                applicationId = pkgName,
+                versionCode = parsedCode,
+                versionName = parsedName,
                 sha256 = json.optString("sha256", "").trim().lowercase(),
+                iconUrl = json.optString("iconUrl", ""),
                 downloadUrl = json.optString("downloadUrl", ""),
                 releaseNotes = json.optString("releaseNotes", "")
             )
@@ -304,8 +313,7 @@ class AppUpdateManager(private val context: Context) {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun parseVersionCodeFromTag(tagName: String): Int {
-        val digits = tagName.filter { it.isDigit() }
-        return digits.toIntOrNull() ?: 1
+    private fun parseVersionCodeFromTag(tagName: String): Double {
+        return tagName.trim().toDoubleOrNull() ?: 1.0
     }
 }

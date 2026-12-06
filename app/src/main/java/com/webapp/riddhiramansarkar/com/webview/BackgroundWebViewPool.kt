@@ -10,6 +10,7 @@ import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -55,10 +56,10 @@ class WebViewSessionCallbacks(
 class RetainedWebSession(
     val siteId: String,
     val initialUrl: String,
-    val adBlockEnabled: Boolean,
-    val javaScriptEnabled: Boolean,
-    val deviceMaskProfile: DeviceMaskProfile,
-    val deviceCpuArch: DeviceCpuArch,
+    var adBlockEnabled: Boolean,
+    var javaScriptEnabled: Boolean,
+    var deviceMaskProfile: DeviceMaskProfile,
+    var deviceCpuArch: DeviceCpuArch,
     var keepRunningMode: SiteKeepRunningMode,
     val contextWrapper: MutableContextWrapper,
     val webView: BackgroundAwareWebView,
@@ -107,12 +108,13 @@ object BackgroundWebViewPool {
         val webContext = themedWebContext(context, themeMode, isDarkTheme)
         val existing = sessions[site.id]
         if (existing != null &&
-            existing.initialUrl == site.url &&
-            existing.adBlockEnabled == site.adBlockEnabled &&
-            existing.javaScriptEnabled == site.javaScriptEnabled &&
-            existing.deviceMaskProfile == maskProfile &&
-            existing.deviceCpuArch == cpuArch
+            existing.initialUrl == site.url
         ) {
+            existing.adBlockEnabled = site.adBlockEnabled
+            existing.javaScriptEnabled = site.javaScriptEnabled
+            existing.webView.settings.javaScriptEnabled = site.javaScriptEnabled
+            existing.deviceMaskProfile = maskProfile
+            existing.deviceCpuArch = cpuArch
             existing.contextWrapper.baseContext = webContext
             val themeFlipped = existing.lastAppliedDarkTheme != isDarkTheme
             existing.lastAppliedDarkTheme = isDarkTheme
@@ -263,7 +265,12 @@ object BackgroundWebViewPool {
                         session.currentUrl = url
                         sessionCallbacks.onActivePageUrlChanged(url)
                         if (view != null) {
-                            WebDeviceMask.injectFallbackIfNeeded(context, view, maskProfile, cpuArch)
+                            WebDeviceMask.injectFallbackIfNeeded(
+                                context,
+                                view,
+                                session.deviceMaskProfile,
+                                session.deviceCpuArch
+                            )
                             WebMediaBridge.injectFallbackIfNeeded(view)
                             if (site.adBlockEnabled) {
                                 PrivacyTrackerGuard.injectFallbackIfNeeded(view)
@@ -317,6 +324,14 @@ object BackgroundWebViewPool {
                         adBlockEnabled = site.adBlockEnabled
                     )
                 }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    destroy(site.id)
+                    return true
+                }
             }
         }
 
@@ -367,6 +382,25 @@ object BackgroundWebViewPool {
     fun hasBackgroundSessions(): Boolean = sessions.values.any { it.keepRunningMode.keepRunningOnExitOrLock }
 
     fun getWebView(siteId: String): BackgroundAwareWebView? = sessions[siteId]?.webView
+
+    fun updateDeviceMaskAndReload(
+        context: Context,
+        siteId: String,
+        profile: DeviceMaskProfile,
+        cpuArch: DeviceCpuArch
+    ) {
+        val session = sessions[siteId] ?: return
+        if (session.deviceMaskProfile == profile && session.deviceCpuArch == cpuArch) return
+        session.deviceMaskProfile = profile
+        session.deviceCpuArch = cpuArch
+        WebDeviceMask.applyToWebView(context, session.webView, profile, cpuArch)
+        val isPlayingInThisWebView = WebMediaBridge.isActiveWebView(session.webView) &&
+            WebMediaBridge.isActivelyPlaying()
+        if (!isPlayingInThisWebView) {
+            session.isPageLoaded = false
+            session.webView.reload()
+        }
+    }
 
     fun setPendingWebStorage(
         siteId: String,
@@ -563,12 +597,19 @@ object BackgroundWebViewPool {
 class BackgroundAwareWebView(context: Context) : WebView(context) {
     @Volatile
     var allowBackgroundPlayback: Boolean = false
-    private var lastReportedWindowVisibility: Int = View.VISIBLE
-    private var lastReportedViewVisibility: Int = View.VISIBLE
-    private var lastReportedWindowFocus: Boolean = true
+    private var lastReportedWindowVisibility: Int = View.GONE
+    private var lastReportedViewVisibility: Int = View.GONE
+    private var lastReportedWindowFocus: Boolean = false
 
     private fun shouldStayVisibleInBackground(): Boolean {
         return allowBackgroundPlayback
+    }
+
+    override fun onDetachedFromWindow() {
+        lastReportedWindowVisibility = View.GONE
+        lastReportedViewVisibility = View.GONE
+        lastReportedWindowFocus = false
+        super.onDetachedFromWindow()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {

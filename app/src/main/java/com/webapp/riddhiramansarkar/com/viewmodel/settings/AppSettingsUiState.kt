@@ -15,8 +15,8 @@ data class AppSettingsUiState(
     val siteIconSizeDp: Int = AppSettingsStore.DEFAULT_SITE_ICON_SIZE_DP,
     val showHiddenSitesTab: Boolean = true,
     val hiddenSites: List<SavedSiteEntity> = emptyList(),
-    val currentVersionName: String = "1.1",
-    val currentVersionCode: Int = 1,
+    val currentVersionName: String = "1.2",
+    val currentVersionCode: Double = 1.2,
     val updateCheckStatus: UpdateCheckStatus = UpdateCheckStatus.Idle,
     val updateDownloadProgress: UpdateDownloadProgress = UpdateDownloadProgress.Idle
 )

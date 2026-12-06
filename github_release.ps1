@@ -19,6 +19,7 @@ if (-not $versionCodeMatch.Success -or -not $versionNameMatch.Success) {
 
 $versionCode = [int]$versionCodeMatch.Groups[1].Value
 $versionName = $versionNameMatch.Groups[1].Value
+$versionDecimal = [double]$versionName
 $tagName = "v$versionName"
 
 Write-Host "[1/5] Building Release Package v$versionName (Build $versionCode)..." -ForegroundColor Yellow
@@ -48,6 +49,7 @@ Write-Host "      APK SHA-256: $sha256" -ForegroundColor Green
 # 3. Generate Update Metadata JSON
 Write-Host "[3/5] Generating update.json Metadata..." -ForegroundColor Yellow
 $downloadUrl = "https://github.com/dev-riddhi/web_apps/releases/download/$tagName/app-release.apk"
+$iconUrl = "https://raw.githubusercontent.com/dev-riddhi/web_apps/main/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
 $releaseNotes = @"
 Release $tagName - What's New & Changed:
 - Media & YouTube Music Fix: Improved YouTube Music track/artist/artwork extraction for iQOO & Android media notifications, and eliminated lock/unlock audio jitter by removing 1Hz foreground service restarts and deduplicating redundant WebView visibility/focus events.
@@ -57,12 +59,14 @@ Release $tagName - What's New & Changed:
 "@
 
 $metadata = [ordered]@{
-    applicationId = "com.webapp.riddhiramansarkar.com"
-    versionCode   = $versionCode
-    versionName   = $versionName
-    sha256        = $sha256
-    downloadUrl   = $downloadUrl
-    releaseNotes  = $releaseNotes
+    packageName  = "com.webapp.riddhiramansarkar.com"
+    name         = "WebApps"
+    description  = "Lightweight Material 3 Expressive Android WebApp launcher and WebView browser with native Rust adblocking, biometric site security, and background media playback."
+    versionCode  = $versionDecimal
+    sha256       = $sha256
+    iconUrl      = $iconUrl
+    downloadUrl  = $downloadUrl
+    releaseNotes = $releaseNotes
 }
 
 $metadataJson = $metadata | ConvertTo-Json -Depth 3
