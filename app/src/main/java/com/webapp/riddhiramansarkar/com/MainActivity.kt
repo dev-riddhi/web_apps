@@ -25,8 +25,13 @@ import androidx.activity.viewModels
 import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +61,7 @@ import com.webapp.riddhiramansarkar.com.model.BulkSiteExportResult
 import com.webapp.riddhiramansarkar.com.model.CookieExportResult
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
+import com.webapp.riddhiramansarkar.com.model.SiteKeepRunningMode
 import com.webapp.riddhiramansarkar.com.ui.components.GearIcon
 import com.webapp.riddhiramansarkar.com.ui.components.HiddenLockIcon
 import com.webapp.riddhiramansarkar.com.ui.components.HomeIconButton
@@ -78,6 +84,7 @@ import com.webapp.riddhiramansarkar.com.viewmodel.settings.AppSettingsViewModel
 import com.webapp.riddhiramansarkar.com.viewmodel.tasks.RunningTasksViewModel
 import com.webapp.riddhiramansarkar.com.viewmodel.webview.WebViewScreenViewModel
 import com.webapp.riddhiramansarkar.com.webview.ActivityLifecycleEvent
+import com.webapp.riddhiramansarkar.com.webview.BackgroundWebViewHostLayout
 import com.webapp.riddhiramansarkar.com.webview.BackgroundWebViewPool
 import kotlinx.coroutines.launch
 
@@ -167,6 +174,23 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         AppRamMonitor.setForegroundActive(false)
         biometricAuthViewModel.invalidateAllTaskAuth()
+        if (!isChangingConfigurations) {
+            val activeSite = webViewModel.uiState.value.selectedSite
+            if (activeSite != null) {
+                val isLocked = activeSite.lockSite || activeSite.hideSite
+                when {
+                    isLocked -> {
+                        BackgroundWebViewPool.pauseAndMoveLockedToBackground(activeSite.id)
+                        webViewModel.exitWebView(keepTaskEntry = true)
+                    }
+                    activeSite.resolvedKeepRunningMode == SiteKeepRunningMode.OFF -> {
+                        webViewModel.exitWebView(keepTaskEntry = false)
+                        BackgroundWebViewPool.destroy(activeSite.id)
+                    }
+                    else -> Unit
+                }
+            }
+        }
         BackgroundWebViewPool.dispatchActivityLifecycle(ActivityLifecycleEvent.ON_STOP)
         super.onStop()
     }
@@ -369,6 +393,29 @@ private fun WebAppsRoot(
             resolvedDarkTheme
         }
     )
+
+    val hostLayout = remember(context) { BackgroundWebViewHostLayout(context) }
+    DisposableEffect(hostLayout) {
+        BackgroundWebViewPool.attachHostLayout(hostLayout)
+        onDispose {
+            BackgroundWebViewPool.detachHostLayout(hostLayout)
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { hostLayout },
+            update = { layout ->
+                val activeWebView = activeSite?.let { BackgroundWebViewPool.getWebView(it.id) }
+                layout.setInteractionState(
+                    activeWebView = activeWebView,
+                    allowTouch = activeSite != null
+                )
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+        )
 
     if (activeSite == null) {
         BackHandler(enabled = selectedTab == HomeNavigationTab.HOME && BackgroundWebViewPool.hasBackgroundSessions()) {
@@ -643,5 +690,6 @@ private fun WebAppsRoot(
             isDarkTheme = resolvedDarkTheme,
             onNeedNotificationPermission = { requestNotificationPermissionIfNeeded() }
         )
+    }
     }
 }

@@ -111,6 +111,35 @@ class AppSettingsStore(context: Context) {
         return enabled
     }
 
+    fun getYtForceQuality(): String {
+        val raw = prefs.getString(KEY_YT_FORCE_QUALITY, DEFAULT_YT_FORCE_QUALITY)?.trim()
+        return if (!raw.isNullOrEmpty()) raw else DEFAULT_YT_FORCE_QUALITY
+    }
+
+    fun setYtForceQuality(quality: String): String {
+        val normalized = quality.trim().ifEmpty { DEFAULT_YT_FORCE_QUALITY }
+        prefs.edit().putString(KEY_YT_FORCE_QUALITY, normalized).apply()
+        return normalized
+    }
+
+    fun getYtMusicHideVideoInBackground(): Boolean {
+        return prefs.getBoolean(KEY_YT_MUSIC_HIDE_VIDEO_IN_BG, false)
+    }
+
+    fun setYtMusicHideVideoInBackground(enabled: Boolean): Boolean {
+        prefs.edit().putBoolean(KEY_YT_MUSIC_HIDE_VIDEO_IN_BG, enabled).apply()
+        return enabled
+    }
+
+    fun getYtForceHideVideo(): Boolean {
+        return prefs.getBoolean(KEY_YT_FORCE_HIDE_VIDEO, false)
+    }
+
+    fun setYtForceHideVideo(enabled: Boolean): Boolean {
+        prefs.edit().putBoolean(KEY_YT_FORCE_HIDE_VIDEO, enabled).apply()
+        return enabled
+    }
+
     fun hasRequestedInitialNotificationPermission(): Boolean {
         return prefs.getBoolean(KEY_REQUESTED_INITIAL_NOTIFICATION_PERMISSION, false)
     }
@@ -172,6 +201,11 @@ class AppSettingsStore(context: Context) {
         private const val KEY_UNLOCK_WITH_FACE = "unlock_with_face"
         private const val KEY_URL_RESTRICTION_MODE = "url_restriction_mode"
         private const val KEY_SHOW_HIDDEN_SITES_TAB = "show_hidden_sites_tab"
+        private const val KEY_YT_FORCE_QUALITY = "yt_force_quality"
+        private const val KEY_YT_MUSIC_HIDE_VIDEO_IN_BG = "yt_music_hide_video_in_background"
+        private const val KEY_YT_FORCE_HIDE_VIDEO = "yt_force_hide_video"
+
+        const val DEFAULT_YT_FORCE_QUALITY = "off"
         private const val KEY_REQUESTED_INITIAL_NOTIFICATION_PERMISSION =
             "requested_initial_notification_permission"
         private const val KEY_FLOATING_MENU_MAX_TRANSPARENCY_PERCENT =

@@ -29,6 +29,13 @@ enum class SiteKeepRunningMode(
         keepStateOnHome = true,
         keepRunningOnExitOrLock = false
     ),
+    KEEP_RUNNING_FOREGROUND_ONLY(
+        storageValue = "keep_running_foreground_only",
+        label = "Keep Running (Foreground Only)",
+        subtitle = "Run only while site is open, app is in foreground, and phone is unlocked; stop media otherwise without moving to app background",
+        keepStateOnHome = true,
+        keepRunningOnExitOrLock = false
+    ),
     KEEP_RUNNING_ON_EXIT_OR_LOCK(
         storageValue = "keep_running_exit_lock",
         label = "Keep Running (Exit / Lock)",

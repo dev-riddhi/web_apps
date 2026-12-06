@@ -68,7 +68,7 @@ enum class DeviceMaskProfile(
     );
 
     companion object {
-        val DEFAULT: DeviceMaskProfile = ANDROID_PHONE
+        val DEFAULT: DeviceMaskProfile = LINUX_MOBILE
 
         fun fromStorage(raw: String?): DeviceMaskProfile {
             return entries.firstOrNull { it.storageValue == raw } ?: DEFAULT
@@ -86,11 +86,23 @@ enum class DeviceCpuArch(
     val chArchitecture: String,
     val bitness: Int
 ) {
+    ARM32(
+        storageValue = "arm32",
+        label = "ARM32 (32-bit)",
+        chArchitecture = "arm",
+        bitness = 32
+    ),
     ARMV7(
         storageValue = "armv7",
         label = "ARMv7 (32-bit)",
         chArchitecture = "arm",
         bitness = 32
+    ),
+    ARMV8(
+        storageValue = "armv8",
+        label = "ARMv8 (64-bit)",
+        chArchitecture = "arm",
+        bitness = 64
     ),
     ARM64(
         storageValue = "arm64",
@@ -112,7 +124,7 @@ enum class DeviceCpuArch(
     );
 
     companion object {
-        val DEFAULT: DeviceCpuArch = ARM64
+        val DEFAULT: DeviceCpuArch = ARMV7
 
         fun fromStorage(raw: String?): DeviceCpuArch {
             return entries.firstOrNull { it.storageValue == raw } ?: DEFAULT

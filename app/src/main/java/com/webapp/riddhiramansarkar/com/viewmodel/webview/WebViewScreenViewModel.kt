@@ -5,11 +5,13 @@ import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
+import com.webapp.riddhiramansarkar.com.media.YouTubeMusicPlaybackHelper
 import com.webapp.riddhiramansarkar.com.model.AppRamMonitor
 import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import com.webapp.riddhiramansarkar.com.model.SavedSiteRepository
 import com.webapp.riddhiramansarkar.com.model.WebTaskRegistry
+import com.webapp.riddhiramansarkar.com.webview.BackgroundWebViewPool
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,7 +31,10 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
         WebViewScreenUiState(
             floatingMenuMaxTransparencyPercent = appSettingsStore.getFloatingMenuMaxTransparencyPercent(),
             floatingMenuXFraction = initialFloatingPos.first,
-            floatingMenuYFraction = initialFloatingPos.second
+            floatingMenuYFraction = initialFloatingPos.second,
+            ytForceQuality = appSettingsStore.getYtForceQuality(),
+            ytHideVideoInBackground = appSettingsStore.getYtMusicHideVideoInBackground(),
+            ytForceHideVideo = appSettingsStore.getYtForceHideVideo()
         )
     )
     val uiState: StateFlow<WebViewScreenUiState> = _uiState.asStateFlow()
@@ -68,7 +73,10 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
                     it.copy(
                         floatingMenuMaxTransparencyPercent = appSettingsStore.getFloatingMenuMaxTransparencyPercent(),
                         floatingMenuXFraction = xFrac,
-                        floatingMenuYFraction = yFrac
+                        floatingMenuYFraction = yFrac,
+                        ytForceQuality = appSettingsStore.getYtForceQuality(),
+                        ytHideVideoInBackground = appSettingsStore.getYtMusicHideVideoInBackground(),
+                        ytForceHideVideo = appSettingsStore.getYtForceHideVideo()
                     )
                 }
             }
@@ -78,6 +86,30 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
                 val activeId = _uiState.value.selectedSite?.id ?: return@collect
                 if (tasks.none { it.siteId == activeId }) {
                     exitWebView()
+                }
+            }
+        }
+        viewModelScope.launch {
+            YouTubeMusicPlaybackHelper.qualitiesBySiteId.collect { bySite ->
+                val activeId = _uiState.value.selectedSite?.id ?: return@collect
+                val available = bySite[activeId].orEmpty()
+                val currentQuality = _uiState.value.ytForceQuality
+                val resolvedQuality = if (
+                    available.isNotEmpty() &&
+                    currentQuality != AppSettingsStore.DEFAULT_YT_FORCE_QUALITY &&
+                    available.none { it.value == currentQuality }
+                ) {
+                    appSettingsStore.setYtForceQuality(available.first().value).also {
+                        BackgroundWebViewPool.syncYouTubeSettings(appSettingsStore)
+                    }
+                } else {
+                    currentQuality
+                }
+                _uiState.update {
+                    it.copy(
+                        ytAvailableQualities = available,
+                        ytForceQuality = resolvedQuality
+                    )
                 }
             }
         }
@@ -100,7 +132,8 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
                 selectedSite = site,
                 canGoBack = false,
                 canGoForward = false,
-                pageThemeColorArgb = null
+                pageThemeColorArgb = null,
+                ytAvailableQualities = YouTubeMusicPlaybackHelper.qualitiesBySiteId.value[site.id].orEmpty()
             )
         }
     }
@@ -110,11 +143,27 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
         openSite(site)
     }
 
-    fun exitWebView() {
+    fun exitWebView(keepTaskEntry: Boolean = false) {
         val currentSite = _uiState.value.selectedSite
-        if (currentSite != null && !currentSite.resolvedKeepRunningMode.keepStateOnHome) {
+        if (currentSite != null && !keepTaskEntry && !currentSite.resolvedKeepRunningMode.keepStateOnHome) {
             WebTaskRegistry.remove(currentSite.id)
         }
+        activePageUrl = ""
+        activeAdBlockEnabled = true
+        _uiState.update {
+            it.copy(
+                selectedSite = null,
+                canGoBack = false,
+                canGoForward = false,
+                pageThemeColorArgb = null
+            )
+        }
+    }
+
+    fun closeCurrentSite() {
+        val currentSite = _uiState.value.selectedSite ?: return
+        WebTaskRegistry.remove(currentSite.id)
+        BackgroundWebViewPool.destroy(currentSite.id)
         activePageUrl = ""
         activeAdBlockEnabled = true
         _uiState.update {
@@ -160,6 +209,24 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
                 floatingMenuYFraction = savedY
             )
         }
+    }
+
+    fun setYtForceQuality(quality: String) {
+        val next = appSettingsStore.setYtForceQuality(quality)
+        _uiState.update { it.copy(ytForceQuality = next) }
+        BackgroundWebViewPool.syncYouTubeSettings(appSettingsStore)
+    }
+
+    fun setYtHideVideoInBackground(enabled: Boolean) {
+        val next = appSettingsStore.setYtMusicHideVideoInBackground(enabled)
+        _uiState.update { it.copy(ytHideVideoInBackground = next) }
+        BackgroundWebViewPool.syncYouTubeSettings(appSettingsStore)
+    }
+
+    fun setYtForceHideVideo(enabled: Boolean) {
+        val next = appSettingsStore.setYtForceHideVideo(enabled)
+        _uiState.update { it.copy(ytForceHideVideo = next) }
+        BackgroundWebViewPool.syncYouTubeSettings(appSettingsStore)
     }
 
     private fun sameHost(firstUrl: String, secondUrl: String): Boolean {

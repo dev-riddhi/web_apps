@@ -40,6 +40,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.webapp.riddhiramansarkar.com.adblock.WebPageThemeBridge
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
+import com.webapp.riddhiramansarkar.com.media.YouTubeMusicPlaybackHelper
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.SavedSiteEntity
 import com.webapp.riddhiramansarkar.com.model.SiteIconMemoryCache
@@ -132,15 +133,21 @@ fun FullscreenWebViewScreen(
         )
     }
 
+    var pausedByLifecycle by remember(session) { mutableStateOf(false) }
+
     DisposableEffect(lifecycleOwner, session, keepMode) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
-                    webView.onResume()
-                    webView.resumeTimers()
+                    if (pausedByLifecycle || !keepMode.keepRunningOnExitOrLock) {
+                        pausedByLifecycle = false
+                        webView.onResume()
+                        webView.resumeTimers()
+                    }
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     if (!keepMode.keepRunningOnExitOrLock) {
+                        pausedByLifecycle = true
                         if (WebMediaBridge.isActiveWebView(webView)) {
                             WebMediaBridge.dispatchAction("pause")
                             if (!BackgroundWebViewPool.hasBackgroundSessions()) {
@@ -227,16 +234,7 @@ fun FullscreenWebViewScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .background(fallbackBg)
             ) {
-                AndroidView(
-                    factory = {
-                        (webView.parent as? ViewGroup)?.removeView(webView)
-                        webView
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !isPageLoaded,
                     exit = fadeOut()
@@ -261,6 +259,13 @@ fun FullscreenWebViewScreen(
                     savedYFraction = uiState.floatingMenuYFraction,
                     onPositionSaved = viewModel::saveFloatingMenuPosition,
                     onExitHome = viewModel::exitWebView,
+                    onCloseSite = viewModel::closeCurrentSite,
+                    siteIconBitmap = loadingIconBitmap,
+                    siteBadgeText = site.badgeText,
+                    siteAccentColorHex = site.colorHex,
+                    onGoToSiteHomeUrl = {
+                        BackgroundWebViewPool.navigateToSiteHomeUrl(webView, site.url)
+                    },
                     onBack = { handleBackOrExit() },
                     onForward = {
                         if (webView.canGoForward()) {
@@ -272,6 +277,26 @@ fun FullscreenWebViewScreen(
                         isRefreshing = true
                         webView.reload()
                     },
+                    showYouTubeControls = YouTubeMusicPlaybackHelper.isYouTubeUrl(
+                        viewModel.activePageUrl.ifBlank { site.url }
+                    ),
+                    youTubeMenuTitle = if (
+                        YouTubeMusicPlaybackHelper.isYouTubeMusicUrl(
+                            viewModel.activePageUrl.ifBlank { site.url }
+                        )
+                    ) {
+                        "YouTube Music"
+                    } else {
+                        "YouTube"
+                    },
+                    ytForceQuality = uiState.ytForceQuality,
+                    ytAvailableQualities = uiState.ytAvailableQualities.map { it.value to it.label },
+                    ytHideVideoInBackground = uiState.ytHideVideoInBackground,
+                    ytForceHideVideo = uiState.ytForceHideVideo,
+                    onSelectYtForceQuality = viewModel::setYtForceQuality,
+                    onToggleYtHideVideoInBackground = viewModel::setYtHideVideoInBackground,
+                    onToggleYtForceHideVideo = viewModel::setYtForceHideVideo,
+                    onRefreshYtQualities = { BackgroundWebViewPool.refreshYouTubeQualities(site.id) },
                     modifier = Modifier.align(Alignment.BottomEnd)
                 )
             }

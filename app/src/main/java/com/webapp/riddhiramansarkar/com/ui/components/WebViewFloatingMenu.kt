@@ -4,8 +4,14 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material3.IconButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -15,21 +21,33 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -87,9 +105,24 @@ fun WebViewFloatingMenu(
     savedYFraction: Float = 1f,
     onPositionSaved: (xFraction: Float, yFraction: Float) -> Unit = { _, _ -> },
     onExitHome: () -> Unit,
+    onCloseSite: () -> Unit = {},
+    siteIconBitmap: ImageBitmap? = null,
+    siteBadgeText: String = "",
+    siteAccentColorHex: Long = 0xFF6750A4,
+    onGoToSiteHomeUrl: () -> Unit = {},
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReload: () -> Unit,
+    showYouTubeControls: Boolean = false,
+    youTubeMenuTitle: String = "YouTube",
+    ytForceQuality: String = "off",
+    ytAvailableQualities: List<Pair<String, String>> = emptyList(),
+    ytHideVideoInBackground: Boolean = false,
+    ytForceHideVideo: Boolean = false,
+    onSelectYtForceQuality: (String) -> Unit = {},
+    onToggleYtHideVideoInBackground: (Boolean) -> Unit = {},
+    onToggleYtForceHideVideo: (Boolean) -> Unit = {},
+    onRefreshYtQualities: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -221,6 +254,24 @@ fun WebViewFloatingMenu(
                                 horizontalAlignment = cardAlignment,
                                 verticalArrangement = Arrangement.spacedBy(cardGapDp)
                             ) {
+                                // Top Section: YouTube Controls (only shown on YouTube)
+                                if (showYouTubeControls) {
+                                    YouTubeFloatingControlsCard(
+                                        title = youTubeMenuTitle,
+                                        cardBgColor = cardBgColor,
+                                        cardContentColor = cardContentColor,
+                                        cardBorder = cardBorder,
+                                        ytForceQuality = ytForceQuality,
+                                        ytAvailableQualities = ytAvailableQualities,
+                                        ytHideVideoInBackground = ytHideVideoInBackground,
+                                        ytForceHideVideo = ytForceHideVideo,
+                                        onSelectYtForceQuality = onSelectYtForceQuality,
+                                        onToggleYtHideVideoInBackground = onToggleYtHideVideoInBackground,
+                                        onToggleYtForceHideVideo = onToggleYtForceHideVideo,
+                                        onRefreshYtQualities = onRefreshYtQualities
+                                    )
+                                }
+
                                 // Card 1: Current Active WebView Memory Usage
                                 FloatingMenuCard(
                                     containerColor = cardBgColor,
@@ -244,16 +295,51 @@ fun WebViewFloatingMenu(
                                     }
                                 }
 
-                                // Card 2: Page Controls (Reload & Exit Home)
+                                // Card 2: Page Controls (Site Home URL, Reload, App Home & Close Site)
                                 FloatingMenuCard(
                                     containerColor = cardBgColor,
                                     border = cardBorder
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
+                                        IconButton(
+                                            onClick = {
+                                                expanded = false
+                                                onGoToSiteHomeUrl()
+                                            },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            if (siteIconBitmap != null) {
+                                                Image(
+                                                    bitmap = siteIconBitmap,
+                                                    contentDescription = "Go to Site Home URL",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(22.dp)
+                                                        .clip(CircleShape)
+                                                )
+                                            } else {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier
+                                                        .size(22.dp)
+                                                        .background(
+                                                            color = Color(siteAccentColorHex),
+                                                            shape = CircleShape
+                                                        )
+                                                ) {
+                                                    Text(
+                                                        text = siteBadgeText.take(2),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White
+                                                    )
+                                                }
+                                            }
+                                        }
                                         ReloadIconButton(
                                             tint = cardContentColor,
                                             isRefreshing = isRefreshing,
@@ -268,6 +354,18 @@ fun WebViewFloatingMenu(
                                                 onExitHome()
                                             }
                                         )
+                                        IconButton(
+                                            onClick = {
+                                                expanded = false
+                                                onCloseSite()
+                                            },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            CloseCrossIcon(
+                                                tint = cardContentColor,
+                                                size = 18.dp
+                                            )
+                                        }
                                     }
                                 }
 
@@ -560,6 +658,202 @@ private fun dispatchPassThroughTap(targetView: View, tapInWindow: Offset) {
             upEvent.recycle()
         }
     }, 24L)
+}
+
+@Composable
+private fun CompactMenuSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    trackOnColor: Color,
+    trackOffColor: Color,
+    thumbOnColor: Color,
+    thumbOffColor: Color,
+    borderColor: Color
+) {
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 16.dp else 2.dp,
+        animationSpec = tween(durationMillis = 150),
+        label = "compactSwitchOffset"
+    )
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = Modifier
+            .width(32.dp)
+            .height(18.dp)
+            .background(
+                color = if (checked) trackOnColor else trackOffColor,
+                shape = CircleShape
+            )
+            .border(
+                width = 1.dp,
+                color = if (checked) trackOnColor else borderColor,
+                shape = CircleShape
+            )
+            .clickable { onCheckedChange(!checked) }
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(14.dp)
+                .background(
+                    color = if (checked) thumbOnColor else thumbOffColor,
+                    shape = CircleShape
+                )
+        )
+    }
+}
+
+@Composable
+private fun YouTubeFloatingControlsCard(
+    title: String,
+    cardBgColor: Color,
+    cardContentColor: Color,
+    cardBorder: BorderStroke,
+    ytForceQuality: String,
+    ytAvailableQualities: List<Pair<String, String>>,
+    ytHideVideoInBackground: Boolean,
+    ytForceHideVideo: Boolean,
+    onSelectYtForceQuality: (String) -> Unit,
+    onToggleYtHideVideoInBackground: (Boolean) -> Unit,
+    onToggleYtForceHideVideo: (Boolean) -> Unit,
+    onRefreshYtQualities: () -> Unit
+) {
+    LaunchedEffect(Unit) {
+        onRefreshYtQualities()
+    }
+    var qualityDropdownExpanded by remember { mutableStateOf(false) }
+    val qualityOptions = remember(ytAvailableQualities) {
+        listOf("off" to "Off") + ytAvailableQualities
+    }
+    val selectedQualityLabel = qualityOptions.firstOrNull { it.first == ytForceQuality }?.second
+        ?: ytAvailableQualities.firstOrNull()?.second
+        ?: "Off"
+
+    FloatingMenuCard(
+        containerColor = cardBgColor,
+        border = cardBorder
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .widthIn(min = 176.dp, max = 198.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = cardContentColor
+            )
+            HorizontalDivider(color = cardContentColor.copy(alpha = 0.2f))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.widthIn(min = 156.dp)
+            ) {
+                Text(
+                    text = "Force Quality",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cardContentColor,
+                    modifier = Modifier.weight(1f)
+                )
+                Box {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = cardBgColor,
+                        border = BorderStroke(1.dp, cardContentColor.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .height(24.dp)
+                            .clickable {
+                                onRefreshYtQualities()
+                                qualityDropdownExpanded = true
+                            }
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        ) {
+                            Text(
+                                text = "$selectedQualityLabel ▾",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cardContentColor
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = qualityDropdownExpanded,
+                        onDismissRequest = { qualityDropdownExpanded = false },
+                        containerColor = cardBgColor,
+                        border = cardBorder
+                    ) {
+                        qualityOptions.forEach { (value, label) ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (value == ytForceQuality) FontWeight.Bold else FontWeight.Normal,
+                                        color = cardContentColor
+                                    )
+                                },
+                                colors = MenuDefaults.itemColors(textColor = cardContentColor),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                onClick = {
+                                    qualityDropdownExpanded = false
+                                    onSelectYtForceQuality(value)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.widthIn(min = 156.dp)
+            ) {
+                Text(
+                    text = "Hide Video (BG)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cardContentColor,
+                    modifier = Modifier.weight(1f)
+                )
+                CompactMenuSwitch(
+                    checked = ytHideVideoInBackground,
+                    onCheckedChange = onToggleYtHideVideoInBackground,
+                    trackOnColor = cardContentColor,
+                    trackOffColor = cardBgColor,
+                    thumbOnColor = cardBgColor,
+                    thumbOffColor = cardContentColor.copy(alpha = 0.8f),
+                    borderColor = cardContentColor.copy(alpha = 0.4f)
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.widthIn(min = 156.dp)
+            ) {
+                Text(
+                    text = "Force Hide Video",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cardContentColor,
+                    modifier = Modifier.weight(1f)
+                )
+                CompactMenuSwitch(
+                    checked = ytForceHideVideo,
+                    onCheckedChange = onToggleYtForceHideVideo,
+                    trackOnColor = cardContentColor,
+                    trackOffColor = cardBgColor,
+                    thumbOnColor = cardBgColor,
+                    thumbOffColor = cardContentColor.copy(alpha = 0.8f),
+                    borderColor = cardContentColor.copy(alpha = 0.4f)
+                )
+            }
+        }
+    }
 }
 
 internal fun resolveFloatingMenuOffsetPx(

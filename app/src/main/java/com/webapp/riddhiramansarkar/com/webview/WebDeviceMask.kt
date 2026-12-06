@@ -148,15 +148,19 @@ object WebDeviceMask {
     ): ResolvedDeviceMask {
         val majorVersion = fullVersion.substringBefore('.')
         val linuxPlatform = when (cpuArch) {
+            DeviceCpuArch.ARM32,
             DeviceCpuArch.ARMV7 -> "Linux armv7l"
+            DeviceCpuArch.ARMV8 -> "Linux armv8l"
             DeviceCpuArch.ARM64 -> "Linux aarch64"
             DeviceCpuArch.X86_64 -> "Linux x86_64"
             DeviceCpuArch.X86 -> "Linux i686"
         }
         val windowsOsToken = when (cpuArch) {
+            DeviceCpuArch.ARMV8,
             DeviceCpuArch.ARM64 -> "Windows NT 10.0; Win64; arm64"
             DeviceCpuArch.X86_64 -> "Windows NT 10.0; Win64; x64"
             DeviceCpuArch.X86 -> "Windows NT 10.0; Win32; x86"
+            DeviceCpuArch.ARM32,
             DeviceCpuArch.ARMV7 -> "Windows NT 10.0; ARM"
         }
 

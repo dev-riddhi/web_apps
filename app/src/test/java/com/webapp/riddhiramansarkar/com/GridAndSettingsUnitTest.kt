@@ -90,14 +90,16 @@ class GridAndSettingsUnitTest {
 
     @Test
     fun deviceMaskProfileAndCpuArch_parseKnownAndFallbackDefaults() {
-        assertEquals(DeviceMaskProfile.ANDROID_PHONE, DeviceMaskProfile.fromStorage(null))
-        assertEquals(DeviceMaskProfile.ANDROID_PHONE, DeviceMaskProfile.fromStorage("bad"))
+        assertEquals(DeviceMaskProfile.LINUX_MOBILE, DeviceMaskProfile.fromStorage(null))
+        assertEquals(DeviceMaskProfile.LINUX_MOBILE, DeviceMaskProfile.fromStorage("bad"))
         assertEquals(DeviceMaskProfile.WINDOWS_DESKTOP, DeviceMaskProfile.fromStorage("windows_desktop"))
         assertEquals(DeviceMaskProfile.IPHONE, DeviceMaskProfile.fromStorage("iphone"))
 
-        assertEquals(DeviceCpuArch.ARM64, DeviceCpuArch.fromStorage(null))
-        assertEquals(DeviceCpuArch.ARM64, DeviceCpuArch.fromStorage("bad"))
+        assertEquals(DeviceCpuArch.ARMV7, DeviceCpuArch.fromStorage(null))
+        assertEquals(DeviceCpuArch.ARMV7, DeviceCpuArch.fromStorage("bad"))
+        assertEquals(DeviceCpuArch.ARM32, DeviceCpuArch.fromStorage("arm32"))
         assertEquals(DeviceCpuArch.ARMV7, DeviceCpuArch.fromStorage("armv7"))
+        assertEquals(DeviceCpuArch.ARMV8, DeviceCpuArch.fromStorage("armv8"))
         assertEquals(DeviceCpuArch.X86_64, DeviceCpuArch.fromStorage("x86_64"))
     }
 
@@ -151,6 +153,24 @@ class GridAndSettingsUnitTest {
         assertEquals("iPhone", iphoneArm64.navigatorPlatform)
         assertEquals("iOS", iphoneArm64.chPlatform)
         assertEquals(true, iphoneArm64.chMobile)
+
+        val androidArmv8 = WebDeviceMask.buildResolvedMask(
+            profile = DeviceMaskProfile.ANDROID_PHONE,
+            cpuArch = DeviceCpuArch.ARMV8,
+            fullVersion = "135.0.7049.38"
+        )
+        assertEquals("Linux armv8l", androidArmv8.navigatorPlatform)
+        assertEquals("arm", androidArmv8.chArchitecture)
+        assertEquals(64, androidArmv8.chBitness)
+
+        val androidArm32 = WebDeviceMask.buildResolvedMask(
+            profile = DeviceMaskProfile.ANDROID_PHONE,
+            cpuArch = DeviceCpuArch.ARM32,
+            fullVersion = "135.0.7049.38"
+        )
+        assertEquals("Linux armv7l", androidArm32.navigatorPlatform)
+        assertEquals("arm", androidArm32.chArchitecture)
+        assertEquals(32, androidArm32.chBitness)
     }
 
     @Test
@@ -355,6 +375,12 @@ class GridAndSettingsUnitTest {
             SiteKeepRunningMode.fromStorage(null, legacyKeepInBackground = true)
         )
         assertEquals(SiteKeepRunningMode.OFF, SiteKeepRunningMode.fromStorage("off", true))
+        assertEquals(
+            SiteKeepRunningMode.KEEP_RUNNING_FOREGROUND_ONLY,
+            SiteKeepRunningMode.fromStorage("keep_running_foreground_only", true)
+        )
+        assertTrue(SiteKeepRunningMode.KEEP_RUNNING_FOREGROUND_ONLY.keepStateOnHome)
+        assertFalse(SiteKeepRunningMode.KEEP_RUNNING_FOREGROUND_ONLY.keepRunningOnExitOrLock)
         assertFalse(SiteKeepRunningMode.OFF.keepStateOnHome)
         assertTrue(SiteKeepRunningMode.KEEP_STATE_ON_HOME.keepStateOnHome)
         assertFalse(SiteKeepRunningMode.KEEP_STATE_ON_HOME.keepRunningOnExitOrLock)

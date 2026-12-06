@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
 import android.view.ContextThemeWrapper
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -17,6 +18,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.webapp.riddhiramansarkar.com.AdBlockEngine
@@ -26,6 +28,8 @@ import com.webapp.riddhiramansarkar.com.adblock.WebPageThemeBridge
 import com.webapp.riddhiramansarkar.com.adblock.WebRequestBlocker
 import com.webapp.riddhiramansarkar.com.adblock.YouTubeAdBlocker
 import com.webapp.riddhiramansarkar.com.media.WebMediaBridge
+import com.webapp.riddhiramansarkar.com.media.YouTubeMusicPlaybackHelper
+import com.webapp.riddhiramansarkar.com.model.AppSettingsStore
 import com.webapp.riddhiramansarkar.com.model.AppThemeMode
 import com.webapp.riddhiramansarkar.com.model.DeviceCpuArch
 import com.webapp.riddhiramansarkar.com.model.DeviceMaskProfile
@@ -37,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 
@@ -69,7 +74,9 @@ class RetainedWebSession(
     var lastThemeColorArgb: Int? = null,
     var lastAppliedDarkTheme: Boolean = false,
     var hasLoadedSiteIcon: Boolean = false,
-    var lastCosmeticCssUrl: String? = null
+    var lastCosmeticCssUrl: String? = null,
+    var isLockedSite: Boolean = false,
+    var preservePausedOnNextRelease: Boolean = false
 )
 
 enum class ActivityLifecycleEvent {
@@ -90,6 +97,33 @@ object BackgroundWebViewPool {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var currentThemeMode: AppThemeMode = AppThemeMode.SYSTEM
     private var currentIsDarkTheme: Boolean = false
+    private var hostLayout: BackgroundWebViewHostLayout? = null
+
+    fun attachHostLayout(host: BackgroundWebViewHostLayout) {
+        hostLayout = host
+        for (session in sessions.values) {
+            attachWebViewToHost(session.webView, host)
+        }
+    }
+
+    fun detachHostLayout(host: BackgroundWebViewHostLayout) {
+        if (hostLayout === host) {
+            hostLayout = null
+        }
+    }
+
+    private fun attachWebViewToHost(webView: WebView, host: BackgroundWebViewHostLayout) {
+        if (webView.parent !== host) {
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            host.addView(
+                webView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     fun acquire(
@@ -119,9 +153,15 @@ object BackgroundWebViewPool {
             val themeFlipped = existing.lastAppliedDarkTheme != isDarkTheme
             existing.lastAppliedDarkTheme = isDarkTheme
             existing.keepRunningMode = keepMode
+            existing.isLockedSite = site.lockSite || site.hideSite
+            val wasForcedPaused = existing.preservePausedOnNextRelease
+            existing.preservePausedOnNextRelease = false
             existing.hasLoadedSiteIcon = existing.hasLoadedSiteIcon || site.iconPng != null
             existing.webView.allowBackgroundPlayback = keepMode.keepRunningOnExitOrLock
-            (existing.webView.parent as? ViewGroup)?.removeView(existing.webView)
+            hostLayout?.let { host ->
+                attachWebViewToHost(existing.webView, host)
+                host.setInteractionState(activeWebView = existing.webView, allowTouch = true)
+            }
             existing.callbacks.apply {
                 getActivePageUrl = callbacks.getActivePageUrl
                 onActivePageUrlChanged = callbacks.onActivePageUrlChanged
@@ -143,8 +183,10 @@ object BackgroundWebViewPool {
                 existing.webView.reload()
             }
             applyRendererPriority(existing.webView, keepMode.keepRunningOnExitOrLock)
-            existing.webView.onResume()
-            existing.webView.resumeTimers()
+            if (!keepMode.keepRunningOnExitOrLock || wasForcedPaused) {
+                existing.webView.onResume()
+                existing.webView.resumeTimers()
+            }
 
             callbacks.onActivePageUrlChanged(existing.currentUrl)
             callbacks.onNavigationStateChanged(
@@ -167,6 +209,17 @@ object BackgroundWebViewPool {
                 existing.callbacks.onPageThemeColorChanged(color)
             }
             WebPageThemeBridge.refreshThemeColor(existing.webView)
+            if (YouTubeMusicPlaybackHelper.isYouTubeUrl(existing.currentUrl)) {
+                YouTubeMusicPlaybackHelper.attachWebView(existing.webView, site.id)
+                val settingsStore = AppSettingsStore(context)
+                YouTubeMusicPlaybackHelper.syncFlags(
+                    webView = existing.webView,
+                    forceQuality = settingsStore.getYtForceQuality(),
+                    hideVideoInBg = settingsStore.getYtMusicHideVideoInBackground(),
+                    forceHideVideo = settingsStore.getYtForceHideVideo()
+                )
+                YouTubeMusicPlaybackHelper.refreshAvailableQualities(existing.webView)
+            }
             return existing
         }
 
@@ -220,6 +273,8 @@ object BackgroundWebViewPool {
                 PrivacyTrackerGuard.installDocumentStartHook(this)
                 YouTubeAdBlocker.installDocumentStartHook(this)
             }
+            YouTubeMusicPlaybackHelper.attachWebView(this, site.id)
+            YouTubeMusicPlaybackHelper.installDocumentStartHook(this, AppSettingsStore(context))
 
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -272,6 +327,11 @@ object BackgroundWebViewPool {
                                 session.deviceCpuArch
                             )
                             WebMediaBridge.injectFallbackIfNeeded(view)
+                            YouTubeMusicPlaybackHelper.injectFallbackIfNeeded(
+                                view,
+                                url,
+                                AppSettingsStore(context)
+                            )
                             if (site.adBlockEnabled) {
                                 PrivacyTrackerGuard.injectFallbackIfNeeded(view)
                                 YouTubeAdBlocker.injectFallbackHookIfNeeded(view, url)
@@ -347,26 +407,39 @@ object BackgroundWebViewPool {
             webView = webView,
             callbacks = sessionCallbacks,
             lastAppliedDarkTheme = isDarkTheme,
-            hasLoadedSiteIcon = site.iconPng != null
+            hasLoadedSiteIcon = site.iconPng != null,
+            isLockedSite = site.lockSite || site.hideSite
         )
         sessions[site.id] = session
+        hostLayout?.let { host ->
+            attachWebViewToHost(webView, host)
+            host.setInteractionState(activeWebView = webView, allowTouch = true)
+        }
         webView.loadUrl(site.url)
         return session
     }
 
     fun release(session: RetainedWebSession, keepRunningMode: SiteKeepRunningMode) {
         session.keepRunningMode = keepRunningMode
-        (session.webView.parent as? ViewGroup)?.removeView(session.webView)
-        session.contextWrapper.baseContext = themedWebContext(
-            session.contextWrapper.applicationContext,
-            currentThemeMode,
-            currentIsDarkTheme
-        )
-        if (keepRunningMode.keepStateOnHome) {
-            val keepAlive = keepRunningMode.keepRunningOnExitOrLock
+        val shouldPreserve = keepRunningMode.keepStateOnHome || session.preservePausedOnNextRelease
+        val wasForcedPaused = session.preservePausedOnNextRelease
+        session.preservePausedOnNextRelease = false
+        if (shouldPreserve) {
+            val keepAlive = keepRunningMode.keepRunningOnExitOrLock && !wasForcedPaused
+            if (!keepAlive && WebMediaBridge.isActiveWebView(session.webView)) {
+                WebMediaBridge.dispatchAction("pause")
+            }
             WebMediaBridge.detachWebView(session.webView, keepServiceAlive = keepAlive)
             if (!keepAlive) {
                 session.webView.onPause()
+            }
+            if (hostLayout == null) {
+                (session.webView.parent as? ViewGroup)?.removeView(session.webView)
+                session.contextWrapper.baseContext = themedWebContext(
+                    session.contextWrapper.applicationContext,
+                    currentThemeMode,
+                    currentIsDarkTheme
+                )
             }
             session.callbacks.onShowCustomView = { _, cb -> cb?.onCustomViewHidden() }
             session.callbacks.onHideCustomView = {}
@@ -379,7 +452,98 @@ object BackgroundWebViewPool {
         }
     }
 
+    fun pauseAndMoveLockedToBackground(siteId: String) {
+        val session = sessions[siteId] ?: return
+        session.preservePausedOnNextRelease = true
+        val hasOtherBackground = sessions.values.any {
+            it.siteId != siteId && !it.isLockedSite && it.keepRunningMode.keepRunningOnExitOrLock
+        }
+        if (WebMediaBridge.isActiveWebView(session.webView)) {
+            WebMediaBridge.dispatchAction("pause")
+            if (!hasOtherBackground) {
+                WebMediaBridge.stopService()
+            }
+        }
+        session.webView.onPause()
+        if (!hasOtherBackground) {
+            session.webView.pauseTimers()
+        }
+    }
+
     fun hasBackgroundSessions(): Boolean = sessions.values.any { it.keepRunningMode.keepRunningOnExitOrLock }
+
+    fun refreshYouTubeQualities(siteId: String) {
+        val webView = sessions[siteId]?.webView ?: return
+        YouTubeMusicPlaybackHelper.refreshAvailableQualities(webView)
+    }
+
+    fun navigateToSiteHomeUrl(webView: WebView, defaultHomeUrl: String) {
+        val targetUri = runCatching { URI(defaultHomeUrl) }.getOrNull()
+        val targetOrigin = if (
+            targetUri != null &&
+            !targetUri.scheme.isNullOrBlank() &&
+            !targetUri.host.isNullOrBlank()
+        ) {
+            val portPart = if (targetUri.port > 0) ":${targetUri.port}" else ""
+            "${targetUri.scheme.lowercase()}://${targetUri.host.lowercase()}$portPart"
+        } else {
+            ""
+        }
+        val targetPath = targetUri?.path?.ifBlank { "/" } ?: "/"
+        val quotedOrigin = JSONObject.quote(targetOrigin)
+        val quotedPath = JSONObject.quote(targetPath)
+        val js = """
+            (function() {
+              var targetOrigin = $quotedOrigin;
+              var targetPath = $quotedPath;
+              if (!targetOrigin || location.origin.toLowerCase() !== targetOrigin) {
+                return false;
+              }
+              if (location.pathname === targetPath && !location.search && !location.hash) {
+                return true;
+              }
+              var selectors = [
+                'ytmusic-nav-bar ytmusic-logo a',
+                'ytmusic-logo a',
+                'a#logo',
+                'ytm-home-logo a',
+                'a[href="' + targetPath + '"]',
+                'a[href="/"]'
+              ];
+              for (var i = 0; i < selectors.length; i++) {
+                var el = document.querySelector(selectors[i]);
+                if (el && typeof el.click === 'function') {
+                  el.click();
+                  return true;
+                }
+              }
+              return false;
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js) { result ->
+            if (result != "true") {
+                webView.loadUrl(defaultHomeUrl)
+            }
+        }
+    }
+
+    fun syncYouTubeSettings(settingsStore: AppSettingsStore) {
+        val forceQuality = settingsStore.getYtForceQuality()
+        val hideVideoInBg = settingsStore.getYtMusicHideVideoInBackground()
+        val forceHideVideo = settingsStore.getYtForceHideVideo()
+        for (session in sessions.values) {
+            if (YouTubeMusicPlaybackHelper.isYouTubeUrl(session.currentUrl) ||
+                YouTubeMusicPlaybackHelper.isYouTubeUrl(session.initialUrl)
+            ) {
+                YouTubeMusicPlaybackHelper.syncFlags(
+                    webView = session.webView,
+                    forceQuality = forceQuality,
+                    hideVideoInBg = hideVideoInBg,
+                    forceHideVideo = forceHideVideo
+                )
+            }
+        }
+    }
 
     fun getWebView(siteId: String): BackgroundAwareWebView? = sessions[siteId]?.webView
 
@@ -445,6 +609,18 @@ object BackgroundWebViewPool {
         val hasKeepRunning = hasBackgroundSessions()
         for (session in sessions.values.toList()) {
             if (session.keepRunningMode == SiteKeepRunningMode.KEEP_RUNNING_ON_EXIT_OR_LOCK) {
+                if (YouTubeMusicPlaybackHelper.isYouTubeUrl(session.currentUrl)) {
+                    when (event) {
+                        ActivityLifecycleEvent.ON_PAUSE,
+                        ActivityLifecycleEvent.ON_STOP ->
+                            YouTubeMusicPlaybackHelper.setAppBackgrounded(session.webView, true)
+                        ActivityLifecycleEvent.ON_START,
+                        ActivityLifecycleEvent.ON_RESUME,
+                        ActivityLifecycleEvent.ON_RESTART ->
+                            YouTubeMusicPlaybackHelper.setAppBackgrounded(session.webView, false)
+                        else -> Unit
+                    }
+                }
                 if (event == ActivityLifecycleEvent.ON_DESTROY && isFinishing && !hasKeepRunning) {
                     destroy(session.siteId)
                 }
@@ -481,7 +657,9 @@ object BackgroundWebViewPool {
 
     fun destroy(siteId: String) {
         val removed = sessions.remove(siteId) ?: return
+        YouTubeMusicPlaybackHelper.clearSiteQualities(siteId)
         removed.webView.allowBackgroundPlayback = false
+        (removed.webView.parent as? ViewGroup)?.removeView(removed.webView)
         WebMediaBridge.detachWebView(removed.webView, keepServiceAlive = false)
         WebPageThemeBridge.detachWebView(removed.webView)
         removed.webView.stopLoading()
@@ -594,11 +772,43 @@ object BackgroundWebViewPool {
     }
 }
 
+class BackgroundWebViewHostLayout(context: Context) : FrameLayout(context) {
+    private var allowTouchDispatch: Boolean = false
+    private var activeWebView: WebView? = null
+
+    fun setInteractionState(activeWebView: WebView?, allowTouch: Boolean) {
+        this.activeWebView = activeWebView
+        this.allowTouchDispatch = allowTouch
+        descendantFocusability = if (allowTouch) {
+            ViewGroup.FOCUS_AFTER_DESCENDANTS
+        } else {
+            ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+        if (allowTouch && activeWebView != null && activeWebView.parent === this) {
+            activeWebView.bringToFront()
+        }
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            val isActive = allowTouch && child === activeWebView
+            child.isFocusable = isActive
+            child.isFocusableInTouchMode = isActive
+        }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (!allowTouchDispatch) return false
+        val target = activeWebView ?: return false
+        if (target.parent !== this) return false
+        return super.dispatchTouchEvent(ev)
+    }
+}
+
 class BackgroundAwareWebView(context: Context) : WebView(context) {
     @Volatile
     var allowBackgroundPlayback: Boolean = false
     private var lastReportedWindowVisibility: Int = View.GONE
     private var lastReportedViewVisibility: Int = View.GONE
+    private var lastReportedVisibilityAggregated: Boolean = false
     private var lastReportedWindowFocus: Boolean = false
 
     private fun shouldStayVisibleInBackground(): Boolean {
@@ -608,6 +818,7 @@ class BackgroundAwareWebView(context: Context) : WebView(context) {
     override fun onDetachedFromWindow() {
         lastReportedWindowVisibility = View.GONE
         lastReportedViewVisibility = View.GONE
+        lastReportedVisibilityAggregated = false
         lastReportedWindowFocus = false
         super.onDetachedFromWindow()
     }
@@ -633,6 +844,15 @@ class BackgroundAwareWebView(context: Context) : WebView(context) {
             lastReportedViewVisibility = targetVisibility
         }
         super.onVisibilityChanged(changedView, targetVisibility)
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        val targetVisible = if (shouldStayVisibleInBackground()) true else isVisible
+        if (shouldStayVisibleInBackground() && targetVisible == lastReportedVisibilityAggregated) {
+            return
+        }
+        lastReportedVisibilityAggregated = targetVisible
+        super.onVisibilityAggregated(targetVisible)
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {

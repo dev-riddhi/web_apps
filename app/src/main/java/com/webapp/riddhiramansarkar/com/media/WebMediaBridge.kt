@@ -98,13 +98,31 @@ object WebMediaBridge {
         onNeedNotificationPermission: () -> Unit
     ) {
         val isSameWebView = activeWebView === webView
+        val preserveOtherBackgroundPlayback = !isSameWebView &&
+            activeWebView != null &&
+            backgroundKeepEnabled &&
+            currentState.isPlaying &&
+            !keepRunningInBackground
+
+        appContext = context.applicationContext
+        webView.addJavascriptInterface(JsBridge(webView), "AndroidMediaBridge")
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching {
+                WebViewCompat.addDocumentStartJavaScript(webView, MEDIA_MONITOR_JS, ALL_ORIGINS)
+            }
+        }
+        syncBackgroundFlagToWebView(webView, keepRunningInBackground)
+
+        if (preserveOtherBackgroundPlayback) {
+            return
+        }
+
         if (!isSameWebView) {
             artworkFetchJob?.cancel()
             currentArtworkUrl = ""
             cachedArtworkUrl = ""
             cachedArtworkBitmap = null
         }
-        appContext = context.applicationContext
         activeWebView = webView
         currentSiteName = siteName
         if (!isSameWebView || currentSiteIcon == null) {
@@ -114,14 +132,6 @@ object WebMediaBridge {
         }
         backgroundKeepEnabled = keepRunningInBackground
         permissionRequestCallback = onNeedNotificationPermission
-
-        webView.addJavascriptInterface(JsBridge(), "AndroidMediaBridge")
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            runCatching {
-                WebViewCompat.addDocumentStartJavaScript(webView, MEDIA_MONITOR_JS, ALL_ORIGINS)
-            }
-        }
-        syncBackgroundFlagToWebView(webView, keepRunningInBackground)
 
         if (keepRunningInBackground) {
             ensureBackgroundKeepAlive()
@@ -329,7 +339,9 @@ object WebMediaBridge {
     }.getOrNull()
 
     @androidx.annotation.Keep
-    private class JsBridge {
+    private class JsBridge(
+        private val ownerWebView: WebView
+    ) {
         @JavascriptInterface
         fun onMediaUpdate(
             isPlaying: Boolean,
@@ -340,6 +352,12 @@ object WebMediaBridge {
             positionMs: Long,
             durationMs: Long
         ) {
+            if (activeWebView !== ownerWebView) {
+                if (!isPlaying && currentState.isPlaying && backgroundKeepEnabled) {
+                    return
+                }
+                activeWebView = ownerWebView
+            }
             val cleanedTitle = cleanMediaTitle(title, currentSiteName)
                 ?: currentSiteName.ifBlank { "Playing media" }
             val resolvedArtist = artist?.trim().takeIf { !it.isNullOrEmpty() }
