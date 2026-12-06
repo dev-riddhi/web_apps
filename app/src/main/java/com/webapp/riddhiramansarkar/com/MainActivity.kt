@@ -108,9 +108,36 @@ class MainActivity : FragmentActivity() {
     private val securityViewModel: SecurityViewModel by viewModels()
 
     private val permissionRefreshSignal = androidx.compose.runtime.mutableIntStateOf(0)
+    private val pendingMediaTestUrlSignal = mutableStateOf<String?>(null)
+
+    companion object {
+        private const val MEDIA_TEST_SITE_ID = "__media_bridge_test__"
+        private const val EXTRA_OPEN_MEDIA_TEST = "open_media_bridge_test"
+        private const val EXTRA_AUTO_CYCLE_TEST = "auto_cycle_test"
+        private const val MEDIA_TEST_BASE_URL =
+            "https://appassets.androidplatform.net/assets/html/media_bridge_test.html"
+    }
+
+    private fun handleMediaTestIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_MEDIA_TEST, false) == true) {
+            val auto = intent.getBooleanExtra(EXTRA_AUTO_CYCLE_TEST, false)
+            pendingMediaTestUrlSignal.value = if (auto) {
+                "$MEDIA_TEST_BASE_URL?auto=1"
+            } else {
+                MEDIA_TEST_BASE_URL
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleMediaTestIntent(intent)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleMediaTestIntent(intent)
         enableEdgeToEdge()
         BackgroundWebViewPool.dispatchActivityLifecycle(ActivityLifecycleEvent.ON_CREATE)
 
@@ -147,7 +174,25 @@ class MainActivity : FragmentActivity() {
                     biometricAuthViewModel = biometricAuthViewModel,
                     securityViewModel = securityViewModel,
                     resolvedDarkTheme = resolvedDarkTheme,
-                    permissionRefreshTick = permissionRefreshSignal.intValue
+                    permissionRefreshTick = permissionRefreshSignal.intValue,
+                    pendingMediaTestUrl = pendingMediaTestUrlSignal.value,
+                    onConsumeMediaTestUrl = { pendingMediaTestUrlSignal.value = null },
+                    onOpenMediaTestPage = { url ->
+                        webViewModel.openSite(
+                            SavedSiteEntity(
+                                id = MEDIA_TEST_SITE_ID,
+                                name = "Media Bridge Test",
+                                url = url,
+                                position = -1,
+                                badgeText = "MT",
+                                colorHex = 0xFF1E88E5,
+                                adBlockEnabled = false,
+                                javaScriptEnabled = true,
+                                keepRunningInBackground = true,
+                                keepRunningMode = SiteKeepRunningMode.KEEP_RUNNING_ON_EXIT_OR_LOCK.storageValue
+                            )
+                        )
+                    }
                 )
             }
         }
@@ -232,7 +277,10 @@ private fun WebAppsRoot(
     biometricAuthViewModel: BiometricAuthViewModel,
     securityViewModel: SecurityViewModel,
     resolvedDarkTheme: Boolean,
-    permissionRefreshTick: Int
+    permissionRefreshTick: Int,
+    pendingMediaTestUrl: String?,
+    onConsumeMediaTestUrl: () -> Unit,
+    onOpenMediaTestPage: (String) -> Unit
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
@@ -339,6 +387,13 @@ private fun WebAppsRoot(
     ) { granted ->
         hasNotificationPermission = granted || WebMediaBridge.hasNotificationPermission(context)
         WebMediaBridge.onNotificationPermissionResult(granted)
+    }
+
+    LaunchedEffect(pendingMediaTestUrl) {
+        val url = pendingMediaTestUrl ?: return@LaunchedEffect
+        onConsumeMediaTestUrl()
+        askedPermissionForCurrentPlayback = false
+        onOpenMediaTestPage(url)
     }
 
     LaunchedEffect(Unit) {
@@ -665,6 +720,10 @@ private fun WebAppsRoot(
                             },
                             onNavigateToHiddenSites = {
                                 selectedTab = HomeNavigationTab.HIDDEN
+                            },
+                            onOpenMediaTestPage = {
+                                askedPermissionForCurrentPlayback = false
+                                onOpenMediaTestPage("https://appassets.androidplatform.net/assets/html/media_bridge_test.html")
                             },
                             onExportAllSitesData = {
                                 coroutineScope.launch {

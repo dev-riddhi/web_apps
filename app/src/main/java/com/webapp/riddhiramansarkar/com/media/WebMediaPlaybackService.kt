@@ -51,20 +51,7 @@ class WebMediaPlaybackService : Service() {
         }
         ensureChannel()
 
-        mediaSession = MediaSessionCompat(this, "WebAppsMediaSession").apply {
-            setCallback(object : MediaSessionCompat.Callback() {
-                override fun onPlay() = WebMediaBridge.dispatchAction("play")
-                override fun onPause() = WebMediaBridge.dispatchAction("pause")
-                override fun onSkipToNext() = WebMediaBridge.dispatchAction("next")
-                override fun onSkipToPrevious() = WebMediaBridge.dispatchAction("previous")
-                override fun onSeekTo(pos: Long) = WebMediaBridge.dispatchAction("seek", pos)
-                override fun onStop() {
-                    WebMediaBridge.dispatchAction("pause")
-                    stopSelf()
-                }
-            })
-            isActive = true
-        }
+        mediaSession = createMediaSession()
         WebMediaBridge.onDirectPlaybackPositionUpdate = { state ->
             if (::mediaSession.isInitialized) {
                 updatePlaybackStateOnly(state)
@@ -94,7 +81,11 @@ class WebMediaPlaybackService : Service() {
         updateWakeAndAudioFocus(state)
         updateSession(state)
         val notification = buildNotification(state)
+        postOrStartForegroundNotification(notification)
+        return START_NOT_STICKY
+    }
 
+    private fun postOrStartForegroundNotification(notification: Notification) {
         if (foregroundStarted) {
             runCatching { notificationManager.notify(NOTIFICATION_ID, notification) }
         } else {
@@ -113,7 +104,6 @@ class WebMediaPlaybackService : Service() {
                 stopSelf()
             }
         }
-        return START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -155,6 +145,22 @@ class WebMediaPlaybackService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun createMediaSession(): MediaSessionCompat =
+        MediaSessionCompat(this, "WebAppsMediaSession").apply {
+            setCallback(object : MediaSessionCompat.Callback() {
+                override fun onPlay() = WebMediaBridge.dispatchAction("play")
+                override fun onPause() = WebMediaBridge.dispatchAction("pause")
+                override fun onSkipToNext() = WebMediaBridge.dispatchAction("next")
+                override fun onSkipToPrevious() = WebMediaBridge.dispatchAction("previous")
+                override fun onSeekTo(pos: Long) = WebMediaBridge.dispatchAction("seek", pos)
+                override fun onStop() {
+                    WebMediaBridge.dispatchAction("pause")
+                    stopSelf()
+                }
+            })
+            isActive = true
+        }
+
     private fun ensureChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
@@ -168,7 +174,10 @@ class WebMediaPlaybackService : Service() {
     }
 
     private fun updateSession(state: WebMediaState) {
+        val hasRealArtwork = state.artwork != null
+        val mediaId = "${state.title}|${state.artist}|${if (hasRealArtwork) state.artworkUrl.ifBlank { "art" } else "pending"}"
         val metadataBuilder = MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, mediaId)
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, state.title.ifBlank { "Web Media" })
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, state.artist)
         if (state.album.isNotBlank()) {
@@ -177,9 +186,11 @@ class WebMediaPlaybackService : Service() {
         if (state.durationMs > 0L) {
             metadataBuilder.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, state.durationMs)
         }
-        if (state.icon != null) {
-            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, state.icon)
-            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, state.icon)
+        val sessionArt = state.artwork
+        if (sessionArt != null) {
+            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, sessionArt)
+            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, sessionArt)
+            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, sessionArt)
         }
         mediaSession.setMetadata(metadataBuilder.build())
         updatePlaybackStateOnly(state)
@@ -243,7 +254,7 @@ class WebMediaPlaybackService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setLargeIcon(state.icon)
+            .setLargeIcon(state.artwork ?: state.icon)
             .setContentTitle(state.title.ifBlank { "Web Media" })
             .setContentText(state.artist.ifBlank { "Playing in WebView" })
             .apply {

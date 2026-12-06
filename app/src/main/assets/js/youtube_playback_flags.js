@@ -1,0 +1,3 @@
+window.__webAppsYtForceQuality = __WEBAPPS_YT_FORCE_QUALITY__;
+window.__webAppsYtHideVideoInBg = __WEBAPPS_YT_HIDE_VIDEO_IN_BG__;
+window.__webAppsYtForceHideVideo = __WEBAPPS_YT_FORCE_HIDE_VIDEO__;

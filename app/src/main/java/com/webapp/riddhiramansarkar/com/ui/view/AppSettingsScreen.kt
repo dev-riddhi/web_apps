@@ -63,6 +63,7 @@ fun AppSettingsScreen(
     onRequestInstallPackagesPermission: () -> Unit,
     onRequestBatteryOptimizationExemption: () -> Unit,
     onNavigateToHiddenSites: () -> Unit,
+    onOpenMediaTestPage: () -> Unit,
     onExportAllSitesData: () -> Unit,
     onImportAllSitesData: () -> Unit,
     onDismiss: () -> Unit
@@ -293,6 +294,12 @@ fun AppSettingsScreen(
                                     "Allow Unrestricted Background"
                                 }
                             )
+                        }
+                        OutlinedButton(
+                            onClick = onOpenMediaTestPage,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Open Media Bridge Test Page")
                         }
                     }
                 }

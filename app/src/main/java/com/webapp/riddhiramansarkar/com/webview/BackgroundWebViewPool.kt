@@ -20,6 +20,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewFeature
 import com.webapp.riddhiramansarkar.com.AdBlockEngine
 import com.webapp.riddhiramansarkar.com.R
@@ -240,6 +241,12 @@ object BackgroundWebViewPool {
 
         lateinit var session: RetainedWebSession
         val contextWrapper = MutableContextWrapper(webContext)
+        val localAssetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler(
+                "/assets/",
+                WebViewAssetLoader.AssetsPathHandler(context.applicationContext)
+            )
+            .build()
         val webView = BackgroundAwareWebView(contextWrapper).apply {
             allowBackgroundPlayback = keepMode.keepRunningOnExitOrLock
             layoutParams = ViewGroup.LayoutParams(
@@ -378,6 +385,10 @@ object BackgroundWebViewPool {
                     view: WebView,
                     request: WebResourceRequest
                 ): WebResourceResponse? {
+                    val url = request.url
+                    if (url?.host.equals("appassets.androidplatform.net", ignoreCase = true)) {
+                        return localAssetLoader.shouldInterceptRequest(url)
+                    }
                     return WebRequestBlocker.intercept(
                         request = request,
                         activePageUrl = sessionCallbacks.getActivePageUrl(),
@@ -490,36 +501,15 @@ object BackgroundWebViewPool {
             ""
         }
         val targetPath = targetUri?.path?.ifBlank { "/" } ?: "/"
-        val quotedOrigin = JSONObject.quote(targetOrigin)
-        val quotedPath = JSONObject.quote(targetPath)
-        val js = """
-            (function() {
-              var targetOrigin = $quotedOrigin;
-              var targetPath = $quotedPath;
-              if (!targetOrigin || location.origin.toLowerCase() !== targetOrigin) {
-                return false;
-              }
-              if (location.pathname === targetPath && !location.search && !location.hash) {
-                return true;
-              }
-              var selectors = [
-                'ytmusic-nav-bar ytmusic-logo a',
-                'ytmusic-logo a',
-                'a#logo',
-                'ytm-home-logo a',
-                'a[href="' + targetPath + '"]',
-                'a[href="/"]'
-              ];
-              for (var i = 0; i < selectors.length; i++) {
-                var el = document.querySelector(selectors[i]);
-                if (el && typeof el.click === 'function') {
-                  el.click();
-                  return true;
-                }
-              }
-              return false;
-            })();
-        """.trimIndent()
+        val navConfig = JSONObject().apply {
+            put("origin", targetOrigin)
+            put("path", targetPath)
+        }.toString()
+        val js = JsAssetLoader.loadWithArgs(
+            webView.context,
+            "js/navigate_site_home.js",
+            mapOf("__WEBAPPS_NAV_TARGET__" to navConfig)
+        )
         webView.evaluateJavascript(js) { result ->
             if (result != "true") {
                 webView.loadUrl(defaultHomeUrl)

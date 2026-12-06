@@ -5,6 +5,7 @@ import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
+import com.webapp.riddhiramansarkar.com.webview.JsAssetLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -457,25 +458,7 @@ object SiteCookieExporter {
         webView: WebView
     ): Pair<Map<String, String>, Map<String, String>> = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { cont ->
-            val script = """
-                (function() {
-                    try {
-                        var ls = {};
-                        for (var i = 0; i < window.localStorage.length; i++) {
-                            var k = window.localStorage.key(i);
-                            if (k !== null) ls[k] = String(window.localStorage.getItem(k));
-                        }
-                        var ss = {};
-                        for (var j = 0; j < window.sessionStorage.length; j++) {
-                            var k2 = window.sessionStorage.key(j);
-                            if (k2 !== null) ss[k2] = String(window.sessionStorage.getItem(k2));
-                        }
-                        return JSON.stringify({ localStorage: ls, sessionStorage: ss });
-                    } catch (e) {
-                        return "{}";
-                    }
-                })();
-            """.trimIndent()
+            val script = JsAssetLoader.load(webView.context, "js/web_storage_extract.js")
             webView.evaluateJavascript(script) { rawResult ->
                 if (!cont.isActive) return@evaluateJavascript
                 val parsed = runCatching {
@@ -498,24 +481,14 @@ object SiteCookieExporter {
         if (localStorage.isEmpty() && sessionStorage.isEmpty()) return
         val lsJson = buildStringMapJson(localStorage)
         val ssJson = buildStringMapJson(sessionStorage)
-        val script = """
-            (function() {
-                try {
-                    var ls = $lsJson;
-                    for (var k in ls) {
-                        if (Object.prototype.hasOwnProperty.call(ls, k)) {
-                            window.localStorage.setItem(k, ls[k]);
-                        }
-                    }
-                    var ss = $ssJson;
-                    for (var k2 in ss) {
-                        if (Object.prototype.hasOwnProperty.call(ss, k2)) {
-                            window.sessionStorage.setItem(k2, ss[k2]);
-                        }
-                    }
-                } catch (e) {}
-            })();
-        """.trimIndent()
+        val script = JsAssetLoader.loadWithArgs(
+            webView.context,
+            "js/web_storage_apply.js",
+            mapOf(
+                "__WEBAPPS_LOCAL_STORAGE__" to lsJson,
+                "__WEBAPPS_SESSION_STORAGE__" to ssJson
+            )
+        )
         webView.post {
             runCatching { webView.evaluateJavascript(script, null) }
         }
@@ -523,12 +496,10 @@ object SiteCookieExporter {
 
     fun clearWebStorage(webView: WebView?, siteUrl: String) {
         if (webView != null) {
+            val clearJs = JsAssetLoader.load(webView.context, "js/web_storage_clear.js")
             webView.post {
                 runCatching {
-                    webView.evaluateJavascript(
-                        "try{window.localStorage.clear();window.sessionStorage.clear();}catch(e){}",
-                        null
-                    )
+                    webView.evaluateJavascript(clearJs, null)
                 }
             }
         }

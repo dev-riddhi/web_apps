@@ -55,7 +55,7 @@ object WebDeviceMask {
         val key = profile to cpuArch
         val (resolved, script) = cachedMasks.getOrPut(key) {
             val computed = buildResolvedMask(profile, cpuArch, fullVersion)
-            computed to buildMaskScript(computed, fullVersion)
+            computed to buildMaskScript(context, computed, fullVersion)
         }
         return Triple(fullVersion, resolved, script)
     }
@@ -288,106 +288,32 @@ object WebDeviceMask {
         }
     }
 
-    private fun buildMaskScript(resolved: ResolvedDeviceMask, fullVersion: String): String {
+    private fun buildMaskScript(
+        context: Context,
+        resolved: ResolvedDeviceMask,
+        fullVersion: String
+    ): String {
         val majorVersion = fullVersion.substringBefore('.')
         val appVersion = resolved.userAgent.removePrefix("Mozilla/")
-        val quotedUa = JSONObject.quote(resolved.userAgent)
-        val quotedAppVersion = JSONObject.quote(appVersion)
-        val quotedPlatform = JSONObject.quote(resolved.navigatorPlatform)
-        val quotedOscpu = JSONObject.quote(resolved.navigatorOscpu)
-        val quotedChPlatform = JSONObject.quote(resolved.chPlatform)
-        val quotedChPlatformVersion = JSONObject.quote(resolved.chPlatformVersion)
-        val quotedChArch = JSONObject.quote(resolved.chArchitecture)
-        val quotedChBitness = JSONObject.quote(resolved.chBitness.toString())
-        val quotedChModel = JSONObject.quote(resolved.chModel)
-        val quotedFormFactor = JSONObject.quote(resolved.formFactor)
-        val quotedMajor = JSONObject.quote(majorVersion)
-        val quotedFull = JSONObject.quote(fullVersion)
-        val mobileLiteral = if (resolved.chMobile) "true" else "false"
-
-        return """
-            (function() {
-              if (window.__webAppsDeviceMaskInstalled) return;
-              window.__webAppsDeviceMaskInstalled = true;
-
-              function defineNavProp(prop, value) {
-                try {
-                  Object.defineProperty(Navigator.prototype, prop, {
-                    configurable: true,
-                    enumerable: true,
-                    get: function() { return value; }
-                  });
-                } catch (_) {
-                  try {
-                    Object.defineProperty(navigator, prop, {
-                      configurable: true,
-                      enumerable: true,
-                      get: function() { return value; }
-                    });
-                  } catch (__) {}
-                }
-              }
-
-              defineNavProp('userAgent', $quotedUa);
-              defineNavProp('appVersion', $quotedAppVersion);
-              defineNavProp('platform', $quotedPlatform);
-              defineNavProp('oscpu', $quotedOscpu);
-
-              var brands = [
-                { brand: 'Chromium', version: $quotedMajor },
-                { brand: 'Google Chrome', version: $quotedMajor },
-                { brand: 'Not:A-Brand', version: '24' }
-              ];
-              var fullVersionList = [
-                { brand: 'Chromium', version: $quotedFull },
-                { brand: 'Google Chrome', version: $quotedFull },
-                { brand: 'Not:A-Brand', version: '24.0.0.0' }
-              ];
-              var highEntropy = {
-                architecture: $quotedChArch,
-                bitness: $quotedChBitness,
-                brands: brands,
-                formFactors: [$quotedFormFactor],
-                fullVersionList: fullVersionList,
-                mobile: $mobileLiteral,
-                model: $quotedChModel,
-                platform: $quotedChPlatform,
-                platformVersion: $quotedChPlatformVersion,
-                uaFullVersion: $quotedFull,
-                wow64: false
-              };
-
-              var maskedUaData = {
-                brands: brands,
-                mobile: $mobileLiteral,
-                platform: $quotedChPlatform,
-                getHighEntropyValues: function(hints) {
-                  var out = {
-                    brands: brands,
-                    mobile: $mobileLiteral,
-                    platform: $quotedChPlatform
-                  };
-                  if (Array.isArray(hints)) {
-                    for (var i = 0; i < hints.length; i++) {
-                      var key = hints[i];
-                      if (Object.prototype.hasOwnProperty.call(highEntropy, key)) {
-                        out[key] = highEntropy[key];
-                      }
-                    }
-                  }
-                  return Promise.resolve(out);
-                },
-                toJSON: function() {
-                  return {
-                    brands: brands,
-                    mobile: $mobileLiteral,
-                    platform: $quotedChPlatform
-                  };
-                }
-              };
-
-              defineNavProp('userAgentData', maskedUaData);
-            })();
-        """.trimIndent()
+        val configJson = JSONObject().apply {
+            put("ua", resolved.userAgent)
+            put("appVersion", appVersion)
+            put("platform", resolved.navigatorPlatform)
+            put("oscpu", resolved.navigatorOscpu)
+            put("chPlatform", resolved.chPlatform)
+            put("chPlatformVersion", resolved.chPlatformVersion)
+            put("chArch", resolved.chArchitecture)
+            put("chBitness", resolved.chBitness.toString())
+            put("chModel", resolved.chModel)
+            put("formFactor", resolved.formFactor)
+            put("majorVersion", majorVersion)
+            put("fullVersion", fullVersion)
+            put("mobile", resolved.chMobile)
+        }.toString()
+        return JsAssetLoader.loadWithArgs(
+            context,
+            "js/web_device_mask.js",
+            mapOf("__WEBAPPS_MASK_CONFIG__" to configJson)
+        )
     }
 }

@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f1419" />
+  <title>WebMediaBridge Async Test</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1419;
+      --surface: #1a212b;
+      --surface-active: #232d3b;
+      --border: #2c3849;
+      --text: #eef3f8;
+      --muted: #93a3b8;
+      --accent: #4f9cf9;
+      --ok: #34d399;
+      --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px 16px 96px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .header {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { color: var(--ok); border-color: rgba(52, 211, 153, 0.35); }
+    .badge.warn { color: var(--warn); border-color: rgba(251, 191, 36, 0.35); }
+    .controls-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    button {
+      border: none;
+      border-radius: 12px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: #273244;
+      color: var(--text);
+    }
+    button.primary {
+      background: var(--accent);
+      color: #071322;
+    }
+    button.active {
+      background: #34d399;
+      color: #062218;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip {
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: #131922;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .chip.selected {
+      background: rgba(79, 156, 249, 0.18);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+    .now-playing {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: linear-gradient(135deg, #1b2432, #141a23);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+    .now-art {
+      width: 64px;
+      height: 64px;
+      border-radius: 12px;
+      background: #0b0f14;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+    .now-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .now-title {
+      font-size: 15px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .now-sub {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .now-status {
+      font-size: 12px;
+      color: var(--warn);
+      margin-top: 4px;
+    }
+    .now-status.ready { color: var(--ok); }
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px;
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .card.playing {
+      background: var(--surface-active);
+      border-color: var(--accent);
+    }
+    .card img {
+      width: 58px;
+      height: 58px;
+      border-radius: 12px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+    .card-info {
+      flex: 1;
+      min-width: 0;
+    }
+    .card-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+    .card-artist {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .card-delay {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #10161e;
+      color: var(--accent);
+      border: 1px solid rgba(79, 156, 249, 0.3);
+    }
+    .log-box {
+      margin-top: 14px;
+      background: #0b0f14;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      color: #a9bacd;
+      max-height: 150px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>WebMediaBridge Dummy Song Lab</h1>
+    <div class="badges">
+      <span id="bridgeBadge" class="badge">Bridge: checking...</span>
+      <span id="monitorBadge" class="badge">Monitor: checking...</span>
+      <span id="cycleBadge" class="badge">Auto 10s: Off</span>
+    </div>
+  </div>
+
+  <div class="controls-panel">
+    <div class="controls-row">
+      <button id="autoCycleBtn" class="primary" type="button">Start 10s Auto-Cycle</button>
+      <div style="display:flex;gap:8px;">
+        <button id="prevBtn" type="button">Prev</button>
+        <button id="playPauseBtn" type="button">Play/Pause</button>
+        <button id="nextBtn" type="button">Next</button>
+      </div>
+    </div>
+    <div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">
+        Async Image Delay Mode (simulates real JS artwork arrival latency):
+      </div>
+      <div id="delayChips" class="chips">
+        <button class="chip selected" data-delay="auto" type="button">Per-Card Default</button>
+        <button class="chip" data-delay="0" type="button">0 ms</button>
+        <button class="chip" data-delay="400" type="button">400 ms</button>
+        <button class="chip" data-delay="900" type="button">900 ms</button>
+        <button class="chip" data-delay="1800" type="button">1800 ms</button>
+        <button class="chip" data-delay="3000" type="button">3000 ms</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="now-playing">
+    <img id="nowArt" class="now-art" alt="Now Playing Artwork" />
+    <div class="now-meta">
+      <div id="nowTitle" class="now-title">Tap any song card below</div>
+      <div id="nowSub" class="now-sub">Ready to test WebMediaBridge</div>
+      <div id="nowStatus" class="now-status">Idle</div>
+    </div>
+  </div>
+
+  <div id="cards" class="cards"></div>
+
+  <div id="eventLog" class="log-box"></div>
+
+  <audio id="player" preload="auto" playsinline></audio>
+
+  <script>
+    (function() {
+      var TRACKS = [
+        {
+          id: 1,
+          title: 'Sunset Horizon',
+          artist: 'Aria Pulse',
+          album: 'Neon Echoes',
+          delayMs: 0,
+          colors: ['#ff416c', '#ff9a44', '#ffd166'],
+          freqs: [261.63, 329.63, 392.00]
+        },
+        {
+          id: 2,
+          title: 'Midnight Metro',
+          artist: 'Kaelen Vance',
+          album: 'City Lights',
+          delayMs: 400,
+          colors: ['#1e3c72', '#2a5298', '#00f2fe'],
+          freqs: [293.66, 349.23, 440.00]
+        },
+        {
+          id: 3,
+          title: 'Monsoon Drift',
+          artist: 'Rhea & The Rain',
+          album: 'Paper Boats',
+          delayMs: 900,
+          colors: ['#0f9b8e', '#16db93', '#a8ff78'],
+          freqs: [329.63, 392.00, 493.88]
+        },
+        {
+          id: 4,
+          title: 'Solar Flare',
+          artist: 'Nova Drift',
+          album: 'Orbitals',
+          delayMs: 1800,
+          colors: ['#c31432', '#f7971e', '#ff6ec7'],
+          freqs: [349.23, 440.00, 523.25]
+        },
+        {
+          id: 5,
+          title: 'Starlight Static',
+          artist: 'Echo Meridian',
+          album: 'Deep Space',
+          delayMs: 3000,
+          colors: ['#472183', '#8b5cf6', '#e0c3fc'],
+          freqs: [392.00, 493.88, 587.33]
+        }
+      ];
+
+      var player = document.getElementById('player');
+      var cardsEl = document.getElementById('cards');
+      var nowArt = document.getElementById('nowArt');
+      var nowTitle = document.getElementById('nowTitle');
+      var nowSub = document.getElementById('nowSub');
+      var nowStatus = document.getElementById('nowStatus');
+      var autoCycleBtn = document.getElementById('autoCycleBtn');
+      var cycleBadge = document.getElementById('cycleBadge');
+      var bridgeBadge = document.getElementById('bridgeBadge');
+      var monitorBadge = document.getElementById('monitorBadge');
+      var eventLog = document.getElementById('eventLog');
+
+      var activeIndex = -1;
+      var delayOverride = 'auto';
+      var artworkTimer = null;
+      var autoCycleTimer = null;
+      var autoCycleCountdownTimer = null;
+      var nextSwitchAtMs = 0;
+      var AUTO_INTERVAL_MS = 10000;
+
+      function log(msg) {
+        var ts = new Date().toLocaleTimeString();
+        eventLog.textContent = '[' + ts + '] ' + msg + '\n' + eventLog.textContent.slice(0, 2200);
+      }
+
+      function refreshEnvBadges() {
+        var hasBridge = typeof window.AndroidMediaBridge !== 'undefined';
+        bridgeBadge.textContent = hasBridge ? 'AndroidMediaBridge: OK' : 'AndroidMediaBridge: Missing';
+        bridgeBadge.className = 'badge ' + (hasBridge ? 'ok' : 'warn');
+
+        var hasMonitor = !!window.__webAppsMediaMonitorInstalled;
+        monitorBadge.textContent = hasMonitor ? 'JS Monitor: Active' : 'JS Monitor: Waiting';
+        monitorBadge.className = 'badge ' + (hasMonitor ? 'ok' : 'warn');
+      }
+
+      function createTrackArtwork(track, onReady) {
+        var canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        var ctx = canvas.getContext('2d');
+
+        var grad = ctx.createLinearGradient(0, 0, 512, 512);
+        grad.addColorStop(0, track.colors[0]);
+        grad.addColorStop(0.55, track.colors[1]);
+        grad.addColorStop(1, track.colors[2]);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 512, 512);
+
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+        ctx.beginPath();
+        ctx.arc(390, 120, 145, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.beginPath();
+        ctx.arc(135, 395, 110, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 148px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('#' + track.id, 256, 210);
+
+        ctx.font = 'bold 40px sans-serif';
+        ctx.fillText(track.title, 256, 355);
+
+        ctx.font = '600 26px sans-serif';
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.fillText(track.artist, 256, 410);
+
+        var dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+        track.dataUrl = dataUrl;
+        if (canvas.toBlob) {
+          canvas.toBlob(function(blob) {
+            track.artworkUrl = blob ? URL.createObjectURL(blob) : dataUrl;
+            onReady();
+          }, 'image/jpeg', 0.9);
+        } else {
+          track.artworkUrl = dataUrl;
+          onReady();
+        }
+      }
+
+      function createChordWavUrl(freqs, seconds) {
+        var sampleRate = 22050;
+        var totalSamples = sampleRate * seconds;
+        var buffer = new ArrayBuffer(44 + totalSamples * 2);
+        var view = new DataView(buffer);
+
+        function writeStr(offset, str) {
+          for (var i = 0; i < str.length; i++) {
+            view.setUint8(offset + i, str.charCodeAt(i));
+          }
+        }
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + totalSamples * 2, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, totalSamples * 2, true);
+
+        for (var s = 0; s < totalSamples; s++) {
+          var t = s / sampleRate;
+          var pulse = 0.55 + 0.45 * Math.sin(2 * Math.PI * 1.5 * t);
+          var wave = 0;
+          for (var f = 0; f < freqs.length; f++) {
+            wave += Math.sin(2 * Math.PI * freqs[f] * t);
+          }
+          var sample = Math.max(-1, Math.min(1, (wave / freqs.length) * 0.25 * pulse));
+          view.setInt16(44 + s * 2, Math.floor(sample * 32767), true);
+        }
+
+        return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+      }
+
+      function resolveDelayForTrack(track) {
+        return delayOverride === 'auto' ? track.delayMs : parseInt(delayOverride, 10);
+      }
+
+      function setMediaSessionMetadata(track, includeArtwork) {
+        if (!navigator.mediaSession || typeof MediaMetadata === 'undefined') return;
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          artwork: includeArtwork ? [
+            { src: track.artworkUrl, sizes: '512x512', type: 'image/jpeg' }
+          ] : []
+        });
+      }
+
+      function renderCards() {
+        cardsEl.innerHTML = '';
+        for (var i = 0; i < TRACKS.length; i++) {
+          (function(idx) {
+            var track = TRACKS[idx];
+            var card = document.createElement('div');
+            card.className = 'card' + (idx === activeIndex ? ' playing' : '');
+
+            var img = document.createElement('img');
+            img.src = track.dataUrl || track.artworkUrl || '';
+            img.alt = track.title;
+
+            var info = document.createElement('div');
+            info.className = 'card-info';
+
+            var title = document.createElement('div');
+            title.className = 'card-title';
+            title.textContent = track.id + '. ' + track.title;
+
+            var artist = document.createElement('div');
+            artist.className = 'card-artist';
+            artist.textContent = track.artist + ' - ' + track.album;
+
+            var delayTag = document.createElement('span');
+            delayTag.className = 'card-delay';
+            delayTag.textContent = 'Async Artwork Delay: ' + resolveDelayForTrack(track) + ' ms';
+
+            info.appendChild(title);
+            info.appendChild(artist);
+            info.appendChild(delayTag);
+
+            var playBtn = document.createElement('button');
+            playBtn.type = 'button';
+            playBtn.className = idx === activeIndex ? 'active' : 'primary';
+            playBtn.textContent = idx === activeIndex ? 'Playing' : 'Play';
+            playBtn.onclick = function(e) {
+              e.stopPropagation();
+              playTrack(idx);
+            };
+
+            card.onclick = function() {
+              playTrack(idx);
+            };
+
+            card.appendChild(img);
+            card.appendChild(info);
+            card.appendChild(playBtn);
+            cardsEl.appendChild(card);
+          })(i);
+        }
+      }
+
+      function playTrack(index) {
+        if (index < 0 || index >= TRACKS.length) return;
+        if (artworkTimer) {
+          clearTimeout(artworkTimer);
+          artworkTimer = null;
+        }
+
+        activeIndex = index;
+        var track = TRACKS[index];
+        var delayMs = resolveDelayForTrack(track);
+
+        nowTitle.textContent = track.title;
+        nowSub.textContent = track.artist + ' - ' + track.album;
+        nowArt.src = delayMs === 0 ? track.artworkUrl : '';
+        nowStatus.className = 'now-status' + (delayMs === 0 ? ' ready' : '');
+        nowStatus.textContent = delayMs === 0
+          ? 'Artwork ready immediately (0 ms)'
+          : 'Playing audio... simulating ' + delayMs + ' ms async image load';
+
+        renderCards();
+        refreshEnvBadges();
+
+        player.src = track.audioUrl;
+        player.currentTime = 0;
+        setMediaSessionMetadata(track, delayMs === 0);
+        if (navigator.mediaSession) {
+          navigator.mediaSession.playbackState = 'playing';
+        }
+
+        player.play().catch(function(err) {
+          log('audio.play() blocked: ' + (err && err.message ? err.message : err));
+        });
+
+        log('Started #' + track.id + ' "' + track.title + '" (delay=' + delayMs + 'ms)');
+
+        if (delayMs > 0) {
+          artworkTimer = setTimeout(function() {
+            artworkTimer = null;
+            if (activeIndex !== index) return;
+            nowArt.src = track.artworkUrl;
+            nowStatus.className = 'now-status ready';
+            nowStatus.textContent = 'Async artwork delivered after ' + delayMs + ' ms';
+            setMediaSessionMetadata(track, true);
+            log('Injected MediaMetadata artwork for #' + track.id + ' "' + track.title + '" at +' + delayMs + 'ms');
+          }, delayMs);
+        }
+      }
+
+      function playNext() {
+        var nextIdx = activeIndex < 0 ? 0 : (activeIndex + 1) % TRACKS.length;
+        playTrack(nextIdx);
+      }
+
+      function playPrev() {
+        var prevIdx = activeIndex <= 0 ? TRACKS.length - 1 : activeIndex - 1;
+        playTrack(prevIdx);
+      }
+
+      function stopAutoCycle() {
+        if (autoCycleTimer) {
+          clearInterval(autoCycleTimer);
+          autoCycleTimer = null;
+        }
+        if (autoCycleCountdownTimer) {
+          clearInterval(autoCycleCountdownTimer);
+          autoCycleCountdownTimer = null;
+        }
+        autoCycleBtn.textContent = 'Start 10s Auto-Cycle';
+        autoCycleBtn.className = 'primary';
+        cycleBadge.textContent = 'Auto 10s: Off';
+        cycleBadge.className = 'badge';
+      }
+
+      function startAutoCycle() {
+        stopAutoCycle();
+        autoCycleBtn.textContent = 'Stop 10s Auto-Cycle';
+        autoCycleBtn.className = 'active';
+        if (activeIndex < 0) {
+          playTrack(0);
+        } else {
+          playNext();
+        }
+        nextSwitchAtMs = Date.now() + AUTO_INTERVAL_MS;
+        autoCycleTimer = setInterval(function() {
+          nextSwitchAtMs = Date.now() + AUTO_INTERVAL_MS;
+          playNext();
+        }, AUTO_INTERVAL_MS);
+        autoCycleCountdownTimer = setInterval(function() {
+          var remain = Math.max(0, Math.ceil((nextSwitchAtMs - Date.now()) / 1000));
+          cycleBadge.textContent = 'Auto 10s: next in ' + remain + 's';
+          cycleBadge.className = 'badge ok';
+        }, 500);
+        log('10s auto-cycle enabled');
+      }
+
+      autoCycleBtn.onclick = function() {
+        if (autoCycleTimer) {
+          stopAutoCycle();
+          log('10s auto-cycle stopped');
+        } else {
+          startAutoCycle();
+        }
+      };
+
+      document.getElementById('nextBtn').onclick = function() {
+        playNext();
+      };
+      document.getElementById('prevBtn').onclick = function() {
+        playPrev();
+      };
+      document.getElementById('playPauseBtn').onclick = function() {
+        if (activeIndex < 0) {
+          playTrack(0);
+        } else if (player.paused) {
+          player.play().catch(function() {});
+        } else {
+          player.pause();
+        }
+      };
+
+      player.addEventListener('ended', function() {
+        playNext();
+      });
+
+      var delayButtons = document.querySelectorAll('#delayChips .chip');
+      for (var d = 0; d < delayButtons.length; d++) {
+        (function(btn) {
+          btn.onclick = function() {
+            delayOverride = btn.getAttribute('data-delay') || 'auto';
+            for (var k = 0; k < delayButtons.length; k++) {
+              delayButtons[k].className = 'chip' + (delayButtons[k] === btn ? ' selected' : '');
+            }
+            renderCards();
+            log('Delay mode set to: ' + delayOverride);
+          };
+        })(delayButtons[d]);
+      }
+
+      if (navigator.mediaSession && navigator.mediaSession.setActionHandler) {
+        try {
+          navigator.mediaSession.setActionHandler('play', function() {
+            if (activeIndex < 0) playTrack(0); else player.play().catch(function() {});
+          });
+          navigator.mediaSession.setActionHandler('pause', function() { player.pause(); });
+          navigator.mediaSession.setActionHandler('nexttrack', playNext);
+          navigator.mediaSession.setActionHandler('previoustrack', playPrev);
+        } catch (_) {}
+      }
+
+      var readyCount = 0;
+      for (var i = 0; i < TRACKS.length; i++) {
+        (function(track) {
+          track.audioUrl = createChordWavUrl(track.freqs, 22);
+          createTrackArtwork(track, function() {
+            readyCount++;
+            if (readyCount === TRACKS.length) {
+              renderCards();
+              refreshEnvBadges();
+              var params = new URLSearchParams(location.search);
+              if (params.get('auto') === '1') {
+                startAutoCycle();
+              }
+            }
+          });
+        })(TRACKS[i]);
+      }
+
+      setInterval(refreshEnvBadges, 1000);
+      refreshEnvBadges();
+    })();
+  </script>
+</body>
+</html>

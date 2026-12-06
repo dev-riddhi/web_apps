@@ -1,0 +1,1 @@
+window.__webAppsSetYtBackgrounded && window.__webAppsSetYtBackgrounded(__WEBAPPS_IS_BACKGROUNDED__);
