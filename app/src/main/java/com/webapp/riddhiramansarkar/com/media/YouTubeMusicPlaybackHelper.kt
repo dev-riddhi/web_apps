@@ -34,6 +34,9 @@ object YouTubeMusicPlaybackHelper {
     private val _qualitiesBySiteId = MutableStateFlow<Map<String, List<YouTubeQualityOption>>>(emptyMap())
     val qualitiesBySiteId: StateFlow<Map<String, List<YouTubeQualityOption>>> = _qualitiesBySiteId.asStateFlow()
 
+    private val _audioStreamInfoBySiteId = MutableStateFlow<Map<String, String>>(emptyMap())
+    val audioStreamInfoBySiteId: StateFlow<Map<String, String>> = _audioStreamInfoBySiteId.asStateFlow()
+
     fun isYouTubeUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val host = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: return false
@@ -53,6 +56,7 @@ object YouTubeMusicPlaybackHelper {
 
     fun clearSiteQualities(siteId: String) {
         _qualitiesBySiteId.update { it - siteId }
+        _audioStreamInfoBySiteId.update { it - siteId }
     }
 
     fun installDocumentStartHook(webView: WebView, settingsStore: AppSettingsStore) {
@@ -139,6 +143,14 @@ object YouTubeMusicPlaybackHelper {
                 if (current[siteId] == parsed) current else current + (siteId to parsed)
             }
         }
+
+        @JavascriptInterface
+        fun onAudioStreamInfo(summary: String?) {
+            val cleaned = summary?.trim().orEmpty()
+            _audioStreamInfoBySiteId.update { current ->
+                if (current[siteId] == cleaned) current else current + (siteId to cleaned)
+            }
+        }
     }
 
     internal fun parseQualityOptions(json: String?): List<YouTubeQualityOption> {
@@ -166,6 +178,7 @@ object YouTubeMusicPlaybackHelper {
 
           window.__webAppsYtIsBackgrounded = false;
           var lastQualitiesJson = '';
+          var lastAudioSummary = '';
 
           var QUALITY_ORDER = {
             tiny: 1,
@@ -228,6 +241,60 @@ object YouTubeMusicPlaybackHelper {
             return list;
           }
 
+          function parseCodecLabel(mimeType) {
+            if (!mimeType) return '';
+            var lower = String(mimeType).toLowerCase();
+            if (lower.indexOf('opus') !== -1) return 'Opus';
+            if (lower.indexOf('mp4a') !== -1) return 'AAC';
+            if (lower.indexOf('ec-3') !== -1 || lower.indexOf('ac-3') !== -1) return 'Dolby';
+            if (lower.indexOf('webm') !== -1) return 'WebM';
+            if (lower.indexOf('mp4') !== -1) return 'MP4';
+            return '';
+          }
+
+          function parseAudioQualityLabel(raw) {
+            if (!raw) return '';
+            var upper = String(raw).toUpperCase();
+            if (upper.indexOf('HIGH') !== -1) return 'High';
+            if (upper.indexOf('MEDIUM') !== -1) return 'Medium';
+            if (upper.indexOf('LOW') !== -1) return 'Low';
+            return '';
+          }
+
+          function readAudioStreamSummary(player) {
+            if (!player) return '';
+            try {
+              var stats = typeof player.getVideoStats === 'function' ? player.getVideoStats() : null;
+              var afmt = stats && stats.afmt ? String(stats.afmt).trim() : '';
+              var resp = (typeof player.getPlayerResponse === 'function' ? player.getPlayerResponse() : null) ||
+                window.ytInitialPlayerResponse || null;
+              var formats = resp && resp.streamingData && Array.isArray(resp.streamingData.adaptiveFormats)
+                ? resp.streamingData.adaptiveFormats : null;
+              var matched = null;
+              if (formats && afmt) {
+                for (var i = 0; i < formats.length; i++) {
+                  var f = formats[i];
+                  if (f && String(f.itag) === afmt) {
+                    matched = f;
+                    break;
+                  }
+                }
+              }
+              if (matched) {
+                var parts = [];
+                var codec = parseCodecLabel(matched.mimeType);
+                if (codec) parts.push(codec);
+                var bps = matched.averageBitrate || matched.bitrate || 0;
+                if (bps > 0) parts.push(Math.round(bps / 1000) + ' kbps');
+                var qLabel = parseAudioQualityLabel(matched.audioQuality);
+                if (qLabel) parts.push(qLabel);
+                if (parts.length > 0) return parts.join(' • ');
+              }
+              if (afmt) return 'itag ' + afmt;
+            } catch (_) {}
+            return '';
+          }
+
           function reportAvailableQualities() {
             var player = document.querySelector('#movie_player, .html5-video-player');
             var list = readAvailableQualities(player);
@@ -237,6 +304,15 @@ object YouTubeMusicPlaybackHelper {
               try {
                 if (window.AndroidYtPlaybackBridge && window.AndroidYtPlaybackBridge.onAvailableQualities) {
                   window.AndroidYtPlaybackBridge.onAvailableQualities(json);
+                }
+              } catch (_) {}
+            }
+            var audioSummary = readAudioStreamSummary(player);
+            if (audioSummary !== lastAudioSummary) {
+              lastAudioSummary = audioSummary;
+              try {
+                if (window.AndroidYtPlaybackBridge && window.AndroidYtPlaybackBridge.onAudioStreamInfo) {
+                  window.AndroidYtPlaybackBridge.onAudioStreamInfo(audioSummary);
                 }
               } catch (_) {}
             }
@@ -293,6 +369,7 @@ object YouTubeMusicPlaybackHelper {
 
           window.__webAppsReportYtQualities = function() {
             lastQualitiesJson = '';
+            lastAudioSummary = '';
             reportAvailableQualities();
           };
 

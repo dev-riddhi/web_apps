@@ -90,6 +90,13 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
             }
         }
         viewModelScope.launch {
+            YouTubeMusicPlaybackHelper.audioStreamInfoBySiteId.collect { bySite ->
+                val activeId = _uiState.value.selectedSite?.id ?: return@collect
+                val info = bySite[activeId].orEmpty()
+                _uiState.update { it.copy(ytAudioStreamInfo = info) }
+            }
+        }
+        viewModelScope.launch {
             YouTubeMusicPlaybackHelper.qualitiesBySiteId.collect { bySite ->
                 val activeId = _uiState.value.selectedSite?.id ?: return@collect
                 val available = bySite[activeId].orEmpty()
@@ -133,7 +140,8 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
                 canGoBack = false,
                 canGoForward = false,
                 pageThemeColorArgb = null,
-                ytAvailableQualities = YouTubeMusicPlaybackHelper.qualitiesBySiteId.value[site.id].orEmpty()
+                ytAvailableQualities = YouTubeMusicPlaybackHelper.qualitiesBySiteId.value[site.id].orEmpty(),
+                ytAudioStreamInfo = YouTubeMusicPlaybackHelper.audioStreamInfoBySiteId.value[site.id].orEmpty()
             )
         }
     }

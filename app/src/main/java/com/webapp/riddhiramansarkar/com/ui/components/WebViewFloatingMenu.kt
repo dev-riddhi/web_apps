@@ -117,6 +117,7 @@ fun WebViewFloatingMenu(
     youTubeMenuTitle: String = "YouTube",
     ytForceQuality: String = "off",
     ytAvailableQualities: List<Pair<String, String>> = emptyList(),
+    ytAudioStreamInfo: String = "",
     ytHideVideoInBackground: Boolean = false,
     ytForceHideVideo: Boolean = false,
     onSelectYtForceQuality: (String) -> Unit = {},
@@ -263,6 +264,7 @@ fun WebViewFloatingMenu(
                                         cardBorder = cardBorder,
                                         ytForceQuality = ytForceQuality,
                                         ytAvailableQualities = ytAvailableQualities,
+                                        ytAudioStreamInfo = ytAudioStreamInfo,
                                         ytHideVideoInBackground = ytHideVideoInBackground,
                                         ytForceHideVideo = ytForceHideVideo,
                                         onSelectYtForceQuality = onSelectYtForceQuality,
@@ -711,6 +713,7 @@ private fun YouTubeFloatingControlsCard(
     cardBorder: BorderStroke,
     ytForceQuality: String,
     ytAvailableQualities: List<Pair<String, String>>,
+    ytAudioStreamInfo: String,
     ytHideVideoInBackground: Boolean,
     ytForceHideVideo: Boolean,
     onSelectYtForceQuality: (String) -> Unit,
@@ -745,6 +748,13 @@ private fun YouTubeFloatingControlsCard(
                 fontWeight = FontWeight.Bold,
                 color = cardContentColor
             )
+            if (ytAudioStreamInfo.isNotBlank()) {
+                Text(
+                    text = "Audio: $ytAudioStreamInfo",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cardContentColor.copy(alpha = 0.78f)
+                )
+            }
             HorizontalDivider(color = cardContentColor.copy(alpha = 0.2f))
 
             Row(

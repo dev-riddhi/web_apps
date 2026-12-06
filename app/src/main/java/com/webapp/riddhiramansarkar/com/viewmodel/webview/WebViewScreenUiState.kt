@@ -14,6 +14,7 @@ data class WebViewScreenUiState(
     val floatingMenuYFraction: Float = AppSettingsStore.DEFAULT_FLOATING_MENU_Y_FRACTION,
     val ytForceQuality: String = AppSettingsStore.DEFAULT_YT_FORCE_QUALITY,
     val ytAvailableQualities: List<YouTubeQualityOption> = emptyList(),
+    val ytAudioStreamInfo: String = "",
     val ytHideVideoInBackground: Boolean = false,
     val ytForceHideVideo: Boolean = false
 )

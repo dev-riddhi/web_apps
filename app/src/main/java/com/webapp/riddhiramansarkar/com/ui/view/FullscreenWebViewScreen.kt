@@ -291,6 +291,7 @@ fun FullscreenWebViewScreen(
                     },
                     ytForceQuality = uiState.ytForceQuality,
                     ytAvailableQualities = uiState.ytAvailableQualities.map { it.value to it.label },
+                    ytAudioStreamInfo = uiState.ytAudioStreamInfo,
                     ytHideVideoInBackground = uiState.ytHideVideoInBackground,
                     ytForceHideVideo = uiState.ytForceHideVideo,
                     onSelectYtForceQuality = viewModel::setYtForceQuality,
