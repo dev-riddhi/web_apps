@@ -213,11 +213,12 @@ object BackgroundWebViewPool {
             if (YouTubeMusicPlaybackHelper.isYouTubeUrl(existing.currentUrl)) {
                 YouTubeMusicPlaybackHelper.attachWebView(existing.webView, site.id)
                 val settingsStore = AppSettingsStore(context)
+                val isYtMusic = YouTubeMusicPlaybackHelper.isYouTubeMusicUrl(existing.currentUrl)
                 YouTubeMusicPlaybackHelper.syncFlags(
                     webView = existing.webView,
-                    forceQuality = settingsStore.getYtForceQuality(),
-                    hideVideoInBg = settingsStore.getYtMusicHideVideoInBackground(),
-                    forceHideVideo = settingsStore.getYtForceHideVideo()
+                    forceQuality = settingsStore.getYtForceQuality(isYtMusic),
+                    hideVideoInBg = settingsStore.getYtMusicHideVideoInBackground(isYtMusic),
+                    forceHideVideo = settingsStore.getYtForceHideVideo(isYtMusic)
                 )
                 YouTubeMusicPlaybackHelper.refreshAvailableQualities(existing.webView)
             }
@@ -281,7 +282,7 @@ object BackgroundWebViewPool {
                 YouTubeAdBlocker.installDocumentStartHook(this)
             }
             YouTubeMusicPlaybackHelper.attachWebView(this, site.id)
-            YouTubeMusicPlaybackHelper.installDocumentStartHook(this, AppSettingsStore(context))
+            YouTubeMusicPlaybackHelper.installDocumentStartHook(this, AppSettingsStore(context), site.url)
 
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -518,18 +519,17 @@ object BackgroundWebViewPool {
     }
 
     fun syncYouTubeSettings(settingsStore: AppSettingsStore) {
-        val forceQuality = settingsStore.getYtForceQuality()
-        val hideVideoInBg = settingsStore.getYtMusicHideVideoInBackground()
-        val forceHideVideo = settingsStore.getYtForceHideVideo()
         for (session in sessions.values) {
             if (YouTubeMusicPlaybackHelper.isYouTubeUrl(session.currentUrl) ||
                 YouTubeMusicPlaybackHelper.isYouTubeUrl(session.initialUrl)
             ) {
+                val isYtMusic = YouTubeMusicPlaybackHelper.isYouTubeMusicUrl(session.currentUrl) ||
+                    YouTubeMusicPlaybackHelper.isYouTubeMusicUrl(session.initialUrl)
                 YouTubeMusicPlaybackHelper.syncFlags(
                     webView = session.webView,
-                    forceQuality = forceQuality,
-                    hideVideoInBg = hideVideoInBg,
-                    forceHideVideo = forceHideVideo
+                    forceQuality = settingsStore.getYtForceQuality(isYtMusic),
+                    hideVideoInBg = settingsStore.getYtMusicHideVideoInBackground(isYtMusic),
+                    forceHideVideo = settingsStore.getYtForceHideVideo(isYtMusic)
                 )
             }
         }

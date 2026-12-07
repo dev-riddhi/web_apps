@@ -69,14 +69,15 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
         viewModelScope.launch {
             appSettingsStore.observeChanges().collect {
                 val (xFrac, yFrac) = appSettingsStore.getFloatingMenuPosition()
+                val isYtMusic = isActiveYouTubeMusic()
                 _uiState.update {
                     it.copy(
                         floatingMenuMaxTransparencyPercent = appSettingsStore.getFloatingMenuMaxTransparencyPercent(),
                         floatingMenuXFraction = xFrac,
                         floatingMenuYFraction = yFrac,
-                        ytForceQuality = appSettingsStore.getYtForceQuality(),
-                        ytHideVideoInBackground = appSettingsStore.getYtMusicHideVideoInBackground(),
-                        ytForceHideVideo = appSettingsStore.getYtForceHideVideo()
+                        ytForceQuality = appSettingsStore.getYtForceQuality(isYtMusic),
+                        ytHideVideoInBackground = appSettingsStore.getYtMusicHideVideoInBackground(isYtMusic),
+                        ytForceHideVideo = appSettingsStore.getYtForceHideVideo(isYtMusic)
                     )
                 }
             }
@@ -106,7 +107,10 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
                     currentQuality != AppSettingsStore.DEFAULT_YT_FORCE_QUALITY &&
                     available.none { it.value == currentQuality }
                 ) {
-                    appSettingsStore.setYtForceQuality(available.first().value).also {
+                    appSettingsStore.setYtForceQuality(
+                        quality = available.first().value,
+                        isYouTubeMusic = isActiveYouTubeMusic()
+                    ).also {
                         BackgroundWebViewPool.syncYouTubeSettings(appSettingsStore)
                     }
                 } else {
@@ -134,12 +138,16 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
             lockSite = site.lockSite || site.hideSite,
             hideSite = site.hideSite
         )
+        val isYtMusic = YouTubeMusicPlaybackHelper.isYouTubeMusicUrl(site.url)
         _uiState.update {
             it.copy(
                 selectedSite = site,
                 canGoBack = false,
                 canGoForward = false,
                 pageThemeColorArgb = null,
+                ytForceQuality = appSettingsStore.getYtForceQuality(isYtMusic),
+                ytHideVideoInBackground = appSettingsStore.getYtMusicHideVideoInBackground(isYtMusic),
+                ytForceHideVideo = appSettingsStore.getYtForceHideVideo(isYtMusic),
                 ytAvailableQualities = YouTubeMusicPlaybackHelper.qualitiesBySiteId.value[site.id].orEmpty(),
                 ytAudioStreamInfo = YouTubeMusicPlaybackHelper.audioStreamInfoBySiteId.value[site.id].orEmpty()
             )
@@ -220,21 +228,26 @@ class WebViewScreenViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setYtForceQuality(quality: String) {
-        val next = appSettingsStore.setYtForceQuality(quality)
+        val next = appSettingsStore.setYtForceQuality(quality, isActiveYouTubeMusic())
         _uiState.update { it.copy(ytForceQuality = next) }
         BackgroundWebViewPool.syncYouTubeSettings(appSettingsStore)
     }
 
     fun setYtHideVideoInBackground(enabled: Boolean) {
-        val next = appSettingsStore.setYtMusicHideVideoInBackground(enabled)
+        val next = appSettingsStore.setYtMusicHideVideoInBackground(enabled, isActiveYouTubeMusic())
         _uiState.update { it.copy(ytHideVideoInBackground = next) }
         BackgroundWebViewPool.syncYouTubeSettings(appSettingsStore)
     }
 
     fun setYtForceHideVideo(enabled: Boolean) {
-        val next = appSettingsStore.setYtForceHideVideo(enabled)
+        val next = appSettingsStore.setYtForceHideVideo(enabled, isActiveYouTubeMusic())
         _uiState.update { it.copy(ytForceHideVideo = next) }
         BackgroundWebViewPool.syncYouTubeSettings(appSettingsStore)
+    }
+
+    private fun isActiveYouTubeMusic(): Boolean {
+        val url = _uiState.value.selectedSite?.url ?: activePageUrl
+        return YouTubeMusicPlaybackHelper.isYouTubeMusicUrl(url)
     }
 
     private fun sameHost(firstUrl: String, secondUrl: String): Boolean {

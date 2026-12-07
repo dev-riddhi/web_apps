@@ -111,32 +111,38 @@ class AppSettingsStore(context: Context) {
         return enabled
     }
 
-    fun getYtForceQuality(): String {
-        val raw = prefs.getString(KEY_YT_FORCE_QUALITY, DEFAULT_YT_FORCE_QUALITY)?.trim()
+    fun getYtForceQuality(isYouTubeMusic: Boolean = false): String {
+        val key = if (isYouTubeMusic) KEY_YT_MUSIC_FORCE_QUALITY else KEY_YT_FORCE_QUALITY
+        val raw = prefs.getString(key, DEFAULT_YT_FORCE_QUALITY)?.trim()
         return if (!raw.isNullOrEmpty()) raw else DEFAULT_YT_FORCE_QUALITY
     }
 
-    fun setYtForceQuality(quality: String): String {
+    fun setYtForceQuality(quality: String, isYouTubeMusic: Boolean = false): String {
+        val key = if (isYouTubeMusic) KEY_YT_MUSIC_FORCE_QUALITY else KEY_YT_FORCE_QUALITY
         val normalized = quality.trim().ifEmpty { DEFAULT_YT_FORCE_QUALITY }
-        prefs.edit().putString(KEY_YT_FORCE_QUALITY, normalized).apply()
+        prefs.edit().putString(key, normalized).apply()
         return normalized
     }
 
-    fun getYtMusicHideVideoInBackground(): Boolean {
-        return prefs.getBoolean(KEY_YT_MUSIC_HIDE_VIDEO_IN_BG, false)
+    fun getYtMusicHideVideoInBackground(isYouTubeMusic: Boolean = false): Boolean {
+        val key = if (isYouTubeMusic) KEY_YT_MUSIC_HIDE_VIDEO_IN_BG else KEY_YT_HIDE_VIDEO_IN_BG
+        return prefs.getBoolean(key, false)
     }
 
-    fun setYtMusicHideVideoInBackground(enabled: Boolean): Boolean {
-        prefs.edit().putBoolean(KEY_YT_MUSIC_HIDE_VIDEO_IN_BG, enabled).apply()
+    fun setYtMusicHideVideoInBackground(enabled: Boolean, isYouTubeMusic: Boolean = false): Boolean {
+        val key = if (isYouTubeMusic) KEY_YT_MUSIC_HIDE_VIDEO_IN_BG else KEY_YT_HIDE_VIDEO_IN_BG
+        prefs.edit().putBoolean(key, enabled).apply()
         return enabled
     }
 
-    fun getYtForceHideVideo(): Boolean {
-        return prefs.getBoolean(KEY_YT_FORCE_HIDE_VIDEO, false)
+    fun getYtForceHideVideo(isYouTubeMusic: Boolean = false): Boolean {
+        val key = if (isYouTubeMusic) KEY_YT_MUSIC_FORCE_HIDE_VIDEO else KEY_YT_FORCE_HIDE_VIDEO
+        return prefs.getBoolean(key, false)
     }
 
-    fun setYtForceHideVideo(enabled: Boolean): Boolean {
-        prefs.edit().putBoolean(KEY_YT_FORCE_HIDE_VIDEO, enabled).apply()
+    fun setYtForceHideVideo(enabled: Boolean, isYouTubeMusic: Boolean = false): Boolean {
+        val key = if (isYouTubeMusic) KEY_YT_MUSIC_FORCE_HIDE_VIDEO else KEY_YT_FORCE_HIDE_VIDEO
+        prefs.edit().putBoolean(key, enabled).apply()
         return enabled
     }
 
@@ -202,8 +208,11 @@ class AppSettingsStore(context: Context) {
         private const val KEY_URL_RESTRICTION_MODE = "url_restriction_mode"
         private const val KEY_SHOW_HIDDEN_SITES_TAB = "show_hidden_sites_tab"
         private const val KEY_YT_FORCE_QUALITY = "yt_force_quality"
+        private const val KEY_YT_MUSIC_FORCE_QUALITY = "yt_music_force_quality"
+        private const val KEY_YT_HIDE_VIDEO_IN_BG = "yt_hide_video_in_background"
         private const val KEY_YT_MUSIC_HIDE_VIDEO_IN_BG = "yt_music_hide_video_in_background"
         private const val KEY_YT_FORCE_HIDE_VIDEO = "yt_force_hide_video"
+        private const val KEY_YT_MUSIC_FORCE_HIDE_VIDEO = "yt_music_force_hide_video"
 
         const val DEFAULT_YT_FORCE_QUALITY = "off"
         private const val KEY_REQUESTED_INITIAL_NOTIFICATION_PERMISSION =

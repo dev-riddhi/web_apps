@@ -1,10 +1,15 @@
 package com.webapp.riddhiramansarkar.com.ui.view
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -304,6 +309,24 @@ fun FullscreenWebViewScreen(
         }
 
         val fullscreenOverlay = customFullscreenView
+        DisposableEffect(fullscreenOverlay) {
+            val activity = context as? Activity
+            if (fullscreenOverlay != null && activity != null) {
+                val previousOrientation = activity.requestedOrientation
+                val window = activity.window
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                onDispose {
+                    activity.requestedOrientation = previousOrientation
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                }
+            } else {
+                onDispose {}
+            }
+        }
         if (fullscreenOverlay != null) {
             AndroidView(
                 factory = { ctx ->

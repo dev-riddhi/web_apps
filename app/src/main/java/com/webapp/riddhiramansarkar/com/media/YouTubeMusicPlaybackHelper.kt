@@ -61,13 +61,18 @@ object YouTubeMusicPlaybackHelper {
         _audioStreamInfoBySiteId.update { it - siteId }
     }
 
-    fun installDocumentStartHook(webView: WebView, settingsStore: AppSettingsStore) {
+    fun installDocumentStartHook(
+        webView: WebView,
+        settingsStore: AppSettingsStore,
+        initialUrl: String? = null
+    ) {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            val isYtMusic = isYouTubeMusicUrl(initialUrl)
             val script = buildFlagsJs(
                 context = webView.context,
-                forceQuality = settingsStore.getYtForceQuality(),
-                hideVideoInBg = settingsStore.getYtMusicHideVideoInBackground(),
-                forceHideVideo = settingsStore.getYtForceHideVideo()
+                forceQuality = settingsStore.getYtForceQuality(isYtMusic),
+                hideVideoInBg = settingsStore.getYtMusicHideVideoInBackground(isYtMusic),
+                forceHideVideo = settingsStore.getYtForceHideVideo(isYtMusic)
             ) + "\n" + JsAssetLoader.load(webView.context, ASSET_PATH)
             runCatching {
                 WebViewCompat.addDocumentStartJavaScript(
@@ -85,11 +90,12 @@ object YouTubeMusicPlaybackHelper {
         settingsStore: AppSettingsStore
     ) {
         if (!isYouTubeUrl(url)) return
+        val isYtMusic = isYouTubeMusicUrl(url)
         val flagsJs = buildFlagsJs(
             context = webView.context,
-            forceQuality = settingsStore.getYtForceQuality(),
-            hideVideoInBg = settingsStore.getYtMusicHideVideoInBackground(),
-            forceHideVideo = settingsStore.getYtForceHideVideo()
+            forceQuality = settingsStore.getYtForceQuality(isYtMusic),
+            hideVideoInBg = settingsStore.getYtMusicHideVideoInBackground(isYtMusic),
+            forceHideVideo = settingsStore.getYtForceHideVideo(isYtMusic)
         )
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             val script = JsAssetLoader.load(webView.context, ASSET_PATH)

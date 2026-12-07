@@ -324,9 +324,9 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
                 @Suppress("DEPRECATION")
                 application.packageManager.getPackageInfo(application.packageName, 0)
             }
-            val vName = packageInfo.versionName ?: "1.3"
-            val vCode = vName.toDoubleOrNull() ?: 1.3
+            val vName = packageInfo.versionName ?: "1.4"
+            val vCode = vName.toDoubleOrNull() ?: 1.4
             Pair(vName, vCode)
-        }.getOrDefault(Pair("1.3", 1.3))
+        }.getOrDefault(Pair("1.4", 1.4))
     }
 }

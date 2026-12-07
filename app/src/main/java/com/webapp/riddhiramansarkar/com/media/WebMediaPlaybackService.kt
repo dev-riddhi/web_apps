@@ -186,7 +186,7 @@ class WebMediaPlaybackService : Service() {
         if (state.durationMs > 0L) {
             metadataBuilder.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, state.durationMs)
         }
-        val sessionArt = state.artwork
+        val sessionArt = state.artwork ?: state.icon
         if (sessionArt != null) {
             metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, sessionArt)
             metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, sessionArt)

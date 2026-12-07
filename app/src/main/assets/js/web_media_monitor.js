@@ -20,7 +20,35 @@
   var loadedArtworkCacheKeys = [];
   var ARTWORK_PROBE_TIMEOUT_MS = 6000;
   var ARTWORK_RETRY_INTERVAL_MS = 2500;
-  var PENDING_ARTWORK_WAIT_WITH_CANDIDATES_MS = 3500;
+  var PENDING_ARTWORK_WAIT_WITH_CANDIDATES_MS = 1500;
+  var ASYNC_ARTWORK_HOST_PATTERNS = [
+    'youtube.com',
+    'youtu.be',
+    'spotify.com',
+    'music.apple.com',
+    'soundcloud.com',
+    'jiosaavn.com',
+    'gaana.com',
+    'wynk.in',
+    'music.amazon.',
+    'tidal.com',
+    'deezer.com',
+    'pandora.com',
+    'bandcamp.com',
+    'twitch.tv',
+    'appassets.androidplatform.net'
+  ];
+
+  function siteUsesAsyncArtwork() {
+    var host = (location.hostname || '').toLowerCase();
+    if (!host) return false;
+    for (var i = 0; i < ASYNC_ARTWORK_HOST_PATTERNS.length; i++) {
+      if (host.indexOf(ASYNC_ARTWORK_HOST_PATTERNS[i]) !== -1) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   function shouldKeepVisible() {
     return !!window.__webAppsKeepBackground;
@@ -535,15 +563,17 @@
         return;
       }
 
-      pendingTrackTimer = setTimeout(function() {
-        pendingTrackTimer = null;
-        if (!pendingTrackNotified && currentArtTrackKey === snap.trackKey) {
-          var latest = readTrackSnapshot();
-          if (latest && latest.trackKey === snap.trackKey) {
-            dispatchSnapshotToKotlin(latest, true);
+      if (!siteUsesAsyncArtwork()) {
+        pendingTrackTimer = setTimeout(function() {
+          pendingTrackTimer = null;
+          if (!pendingTrackNotified && currentArtTrackKey === snap.trackKey) {
+            var latest = readTrackSnapshot();
+            if (latest && latest.trackKey === snap.trackKey) {
+              dispatchSnapshotToKotlin(latest, true);
+            }
           }
-        }
-      }, PENDING_ARTWORK_WAIT_WITH_CANDIDATES_MS);
+        }, PENDING_ARTWORK_WAIT_WITH_CANDIDATES_MS);
+      }
       probeAndNotifyArtwork(snap.trackKey, snap.title, snap.artist, candidates);
       return;
     }

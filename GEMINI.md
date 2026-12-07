@@ -172,6 +172,10 @@ WebApps/
 - Ensure `allowBackgroundPlayback` is synced when sites configure **"Keep running on app exit or locking phone"**.
 - Always call `destroy(siteId)` or `destroyAll()` when deleting sites or closing app processes.
 
+### J. Media Notification & OriginOS Artwork Caching (`web_media_monitor.js`, `WebMediaBridge.kt`, `WebMediaPlaybackService.kt`)
+- **OriginOS (`VivoQsMixMusicController` / `LegacyMediaDataManagerImpl`) Artwork Lock:** Once the first `MediaMetadataCompat` + `MediaStyle` notification is posted for a track (`title` + `artist`), OriginOS caches that initial artwork (including `null` or a fallback site icon) and ignores subsequent artwork bitmap updates for the same track.
+- **Rule:** Never emit an initial `MediaMetadataCompat` with `null`/placeholder artwork before real artwork is ready on artwork-enabled sites (`siteUsesAsyncArtwork()` in `web_media_monitor.js` waits for artwork with no timer; other sites wait `1500ms` before falling back to `state.icon`). Do not call `mediaSession.setMetadata(null)` before updating metadata, and keep all async artwork probing/retries on the JS side.
+
 ---
 
 ## 4. Common Build & Testing Commands
