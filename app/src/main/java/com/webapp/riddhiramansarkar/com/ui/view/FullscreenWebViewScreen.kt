@@ -151,7 +151,7 @@ fun FullscreenWebViewScreen(
                     }
                 }
                 Lifecycle.Event.ON_PAUSE -> {
-                    if (!keepMode.keepRunningOnExitOrLock) {
+                    if (!keepMode.keepRunningOnExitOrLock && !WebMediaBridge.isActivelyPlaying()) {
                         pausedByLifecycle = true
                         if (WebMediaBridge.isActiveWebView(webView)) {
                             WebMediaBridge.dispatchAction("pause")

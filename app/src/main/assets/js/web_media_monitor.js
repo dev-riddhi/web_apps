@@ -232,18 +232,27 @@
         if (!vid && location.pathname.indexOf('/shorts/') === 0) {
           vid = location.pathname.split('/shorts/')[1].split('/')[0];
         }
+        var isYtMusic = location.hostname.indexOf('music.youtube.com') !== -1;
+        function addYtDomImages() {
+          var ytImgs = document.querySelectorAll(
+            'ytmusic-player-bar img.image, ytmusic-player-bar img, .ytmusic-player-bar img, ' +
+            '#song-image img, ytmusic-player-page #thumbnail img, ytm-player-bar img, .player-bar img'
+          );
+          for (var y = 0; y < ytImgs.length; y++) {
+            if (ytImgs[y] && ytImgs[y].src) {
+              addCandidate(ytImgs[y].src);
+            }
+          }
+        }
+        if (isYtMusic) {
+          addYtDomImages();
+        }
         if (vid) {
           addCandidate('https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg');
           addCandidate('https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg');
         }
-        var ytImgs = document.querySelectorAll(
-          'ytmusic-player-bar img.image, ytmusic-player-bar img, .ytmusic-player-bar img, ' +
-          '#song-image img, ytmusic-player-page #thumbnail img, ytm-player-bar img, .player-bar img'
-        );
-        for (var y = 0; y < ytImgs.length; y++) {
-          if (ytImgs[y] && ytImgs[y].src) {
-            addCandidate(ytImgs[y].src);
-          }
+        if (!isYtMusic) {
+          addYtDomImages();
         }
       } catch (_) {}
     }
@@ -261,7 +270,7 @@
       var h = img.naturalHeight || 0;
       if (w <= 1 || h <= 1) return '';
       var maxSide = Math.max(w, h);
-      var scale = maxSide > 256 ? (256 / maxSide) : 1;
+      var scale = maxSide > 192 ? (192 / maxSide) : 1;
       var cw = Math.max(1, Math.round(w * scale));
       var ch = Math.max(1, Math.round(h * scale));
       canvas = document.createElement('canvas');
@@ -270,7 +279,7 @@
       var ctx = canvas.getContext('2d');
       if (!ctx) return '';
       ctx.drawImage(img, 0, 0, cw, ch);
-      return canvas.toDataURL('image/jpeg', 0.88);
+      return canvas.toDataURL('image/jpeg', 0.75);
     } catch (_) {
       return '';
     } finally {
@@ -281,7 +290,7 @@
     }
   }
 
-  function checkImageUrlInJs(url, allowCors, onResult) {
+  function blobUrlToDataUrl(blobUrl, onResult) {
     try {
       var img = new Image();
       var settled = false;
@@ -291,50 +300,28 @@
         img.onload = null;
         img.onerror = null;
         img.src = '';
-        if (allowCors) {
-          checkImageUrlInJs(url, false, onResult);
-        } else {
-          onResult(false, '');
-        }
+        onResult('');
       }, ARTWORK_PROBE_TIMEOUT_MS);
 
-      function finish(ok, value) {
+      function finish(value) {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         img.onload = null;
         img.onerror = null;
         img.src = '';
-        onResult(ok, value);
+        onResult(value);
       }
 
-      if (allowCors) {
-        img.crossOrigin = 'anonymous';
-      }
       img.onload = function() {
-        if (img.naturalWidth > 1 && img.naturalHeight > 1) {
-          var dataUrl = (allowCors || url.indexOf('blob:') === 0) ? imageToDataUrl(img) : '';
-          finish(true, dataUrl || url);
-        } else {
-          finish(false, '');
-        }
+        finish(imageToDataUrl(img));
       };
       img.onerror = function() {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        img.onload = null;
-        img.onerror = null;
-        img.src = '';
-        if (allowCors) {
-          checkImageUrlInJs(url, false, onResult);
-        } else {
-          onResult(false, '');
-        }
+        finish('');
       };
-      img.src = url;
+      img.src = blobUrl;
     } catch (_) {
-      onResult(false, '');
+      onResult('');
     }
   }
 
@@ -449,29 +436,20 @@
     if (!candidates || candidates.length === 0) return;
 
     var primaryCandidate = candidates[0] || '';
-    if (verifiedArtworkTrackKey === trackKey && verifiedArtworkValue) {
+    if (verifiedArtworkTrackKey === trackKey && verifiedArtworkValue && currentProbePrimary === primaryCandidate) {
       return;
     }
-
-    var now = Date.now();
     if (currentArtTrackKey === trackKey && probeInFlight && currentProbePrimary === primaryCandidate) {
-      return;
-    }
-    if (currentArtTrackKey === trackKey &&
-        currentProbePrimary === primaryCandidate &&
-        (now - lastProbeAttemptTime) < ARTWORK_RETRY_INTERVAL_MS) {
       return;
     }
 
     currentProbePrimary = primaryCandidate;
-    lastProbeAttemptTime = now;
-    probeInFlight = true;
+    lastProbeAttemptTime = Date.now();
     var mySeq = ++probeSequenceId;
 
-    function finishWithArtwork(sourceUrl, readyValue) {
+    function finishWithArtwork(readyValue) {
       if (mySeq !== probeSequenceId || currentArtTrackKey !== trackKey) return;
       probeInFlight = false;
-      cacheLoadedArtwork(sourceUrl, readyValue);
       verifiedArtworkTrackKey = trackKey;
       verifiedArtworkValue = readyValue;
       clearPendingTrackTimer();
@@ -487,33 +465,38 @@
       } catch (_) {}
     }
 
-    function tryIndex(idx) {
-      if (mySeq !== probeSequenceId || idx >= candidates.length) {
-        if (mySeq === probeSequenceId) {
-          probeInFlight = false;
-        }
+    if (primaryCandidate.indexOf('blob:') === 0) {
+      if (loadedArtworkCache[primaryCandidate]) {
+        finishWithArtwork(loadedArtworkCache[primaryCandidate]);
         return;
       }
-      var url = candidates[idx];
-      if (url.indexOf('data:image/') === 0) {
-        finishWithArtwork(url, url);
-        return;
-      }
-      if (loadedArtworkCache[url]) {
-        finishWithArtwork(url, loadedArtworkCache[url]);
-        return;
-      }
-      checkImageUrlInJs(url, true, function(ok, readyValue) {
+      probeInFlight = true;
+      blobUrlToDataUrl(primaryCandidate, function(dataUrl) {
         if (mySeq !== probeSequenceId) return;
-        if (ok && readyValue) {
-          finishWithArtwork(url, readyValue);
-        } else {
-          tryIndex(idx + 1);
+        probeInFlight = false;
+        if (dataUrl) {
+          cacheLoadedArtwork(primaryCandidate, dataUrl);
+          finishWithArtwork(dataUrl);
+        } else if (candidates.length > 1) {
+          var rest = [];
+          for (var i = 1; i < candidates.length; i++) {
+            if (candidates[i].indexOf('blob:') !== 0) rest.push(candidates[i]);
+          }
+          if (rest.length > 0) finishWithArtwork(rest.join('\n'));
         }
       });
+      return;
     }
 
-    tryIndex(0);
+    var nonBlob = [];
+    for (var i = 0; i < candidates.length; i++) {
+      if (candidates[i] && candidates[i].indexOf('blob:') !== 0) {
+        nonBlob.push(candidates[i]);
+      }
+    }
+    if (nonBlob.length > 0) {
+      finishWithArtwork(nonBlob.join('\n'));
+    }
   }
 
   function findActiveMedia() {

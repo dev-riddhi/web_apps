@@ -69,6 +69,12 @@ object WebMediaBridge {
     private var currentSiteName: String = ""
 
     @Volatile
+    private var currentUserAgent: String = "Mozilla/5.0"
+
+    @Volatile
+    private var currentPageUrl: String = ""
+
+    @Volatile
     private var currentSiteIcon: Bitmap? = null
 
     @Volatile
@@ -145,6 +151,8 @@ object WebMediaBridge {
         }
         activeWebViewRef = WeakReference(webView)
         currentSiteName = siteName
+        currentUserAgent = webView.settings.userAgentString?.takeIf { it.isNotBlank() } ?: "Mozilla/5.0"
+        currentPageUrl = webView.url.orEmpty()
         if (!isSameWebView || currentSiteIcon == null) {
             currentSiteIcon = initialIconBytes?.let {
                 BitmapFactory.decodeByteArray(it, 0, it.size)
@@ -313,13 +321,18 @@ object WebMediaBridge {
             return
         }
 
+        val candidates = normalized.split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (candidates.isEmpty()) return
+
         val cacheKey = "$trackKey|$normalized"
         if (cacheKey == cachedArtworkUrl && cachedArtworkBitmap != null) {
             if (currentState.artwork !== cachedArtworkBitmap) {
                 currentState = currentState.copy(
                     icon = cachedArtworkBitmap,
                     artwork = cachedArtworkBitmap,
-                    artworkUrl = normalized
+                    artworkUrl = candidates.first()
                 )
                 lastNotifiedSignature = ""
                 if (currentState.isPlaying || serviceStarted || backgroundKeepEnabled) {
@@ -332,8 +345,23 @@ object WebMediaBridge {
 
         currentArtworkUrl = cacheKey
         artworkFetchJob?.cancel()
+        val referer = currentPageUrl
+        val origin = runCatching {
+            val u = URL(referer)
+            "${u.protocol}://${u.authority}"
+        }.getOrNull().orEmpty()
+        val userAgent = currentUserAgent
         artworkFetchJob = ioScope.launch {
-            val bitmap = downloadArtworkBitmap(normalized)
+            var bitmap: Bitmap? = null
+            var winningUrl = candidates.first()
+            for (candidate in candidates) {
+                val decoded = downloadArtworkBitmap(candidate, referer, origin, userAgent)
+                if (decoded != null) {
+                    bitmap = decoded
+                    winningUrl = candidate
+                    break
+                }
+            }
             if (bitmap == null) {
                 Log.w("WebMediaBridge", "Failed to decode verified JS artwork: ${normalized.take(120)}")
                 if (currentArtworkUrl == cacheKey) {
@@ -352,7 +380,7 @@ object WebMediaBridge {
             currentState = currentState.copy(
                 icon = bitmap,
                 artwork = bitmap,
-                artworkUrl = normalized
+                artworkUrl = winningUrl
             )
             lastNotifiedSignature = ""
             if (currentState.isPlaying || serviceStarted || backgroundKeepEnabled) {
@@ -361,7 +389,12 @@ object WebMediaBridge {
         }
     }
 
-    private fun downloadArtworkBitmap(artworkUrl: String): Bitmap? = runCatching {
+    private fun downloadArtworkBitmap(
+        artworkUrl: String,
+        referer: String = "",
+        origin: String = "",
+        userAgent: String = "Mozilla/5.0"
+    ): Bitmap? = runCatching {
         val bytes: ByteArray = if (artworkUrl.startsWith("data:image/", ignoreCase = true)) {
             val commaIdx = artworkUrl.indexOf(',')
             if (commaIdx <= 0) return null
@@ -377,8 +410,14 @@ object WebMediaBridge {
                 connectTimeout = 5000
                 readTimeout = 5000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mozilla/5.0")
+                setRequestProperty("User-Agent", userAgent.ifBlank { "Mozilla/5.0" })
                 setRequestProperty("Accept", "image/webp,image/png,image/jpeg,*/*")
+                if (referer.isNotBlank()) {
+                    setRequestProperty("Referer", referer)
+                }
+                if (origin.isNotBlank()) {
+                    setRequestProperty("Origin", origin)
+                }
                 runCatching { CookieManager.getInstance().getCookie(artworkUrl) }
                     .getOrNull()
                     ?.takeIf { it.isNotBlank() }

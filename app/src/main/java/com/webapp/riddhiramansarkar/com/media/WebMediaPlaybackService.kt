@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -37,6 +38,7 @@ class WebMediaPlaybackService : Service() {
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var notificationManager: NotificationManager
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private var foregroundStarted: Boolean = false
 
     override fun onCreate() {
@@ -47,6 +49,16 @@ class WebMediaPlaybackService : Service() {
             PowerManager.PARTIAL_WAKE_LOCK,
             "WebApps:BackgroundPlaybackLock"
         )?.apply {
+            setReferenceCounted(false)
+        }
+        val wifiManager = applicationContext.getSystemService(WifiManager::class.java)
+        val wifiMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        } else {
+            @Suppress("DEPRECATION")
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        }
+        wifiLock = wifiManager?.createWifiLock(wifiMode, "WebApps:BackgroundWifiLock")?.apply {
             setReferenceCounted(false)
         }
         ensureChannel()
@@ -130,16 +142,20 @@ class WebMediaPlaybackService : Service() {
             if (wakeLock?.isHeld == false) {
                 runCatching { wakeLock?.acquire(4 * 60 * 60 * 1000L) }
             }
-        } else {
-            if (wakeLock?.isHeld == true) {
-                runCatching { wakeLock?.release() }
+            if (wifiLock?.isHeld == false) {
+                runCatching { wifiLock?.acquire() }
             }
+        } else {
+            releaseWakeAndAudioFocus()
         }
     }
 
     private fun releaseWakeAndAudioFocus() {
         if (wakeLock?.isHeld == true) {
             runCatching { wakeLock?.release() }
+        }
+        if (wifiLock?.isHeld == true) {
+            runCatching { wifiLock?.release() }
         }
     }
 

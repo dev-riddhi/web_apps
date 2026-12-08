@@ -626,11 +626,19 @@ object BackgroundWebViewPool {
                     session.webView.resumeTimers()
                 }
                 ActivityLifecycleEvent.ON_PAUSE -> {
-                    session.webView.onPause()
+                    val isPlayingMedia = WebMediaBridge.isActiveWebView(session.webView) &&
+                        WebMediaBridge.isActivelyPlaying()
+                    if (!isPlayingMedia) {
+                        session.webView.onPause()
+                    }
                 }
                 ActivityLifecycleEvent.ON_STOP -> {
-                    session.webView.onPause()
-                    if (!hasKeepRunning) {
+                    val isPlayingMedia = WebMediaBridge.isActiveWebView(session.webView) &&
+                        WebMediaBridge.isActivelyPlaying()
+                    if (!isPlayingMedia) {
+                        session.webView.onPause()
+                    }
+                    if (!hasKeepRunning && !WebMediaBridge.isActivelyPlaying()) {
                         session.webView.pauseTimers()
                     }
                 }
